@@ -16,7 +16,7 @@ class FieldPlannerTest {
     void asyncFieldMatchesSynchronousReverseDijkstra() throws Exception {
         var snapshot = TestRequests.flatSnapshot(5, 2);
         var grid = snapshot.grid();
-        int source = grid.index(5, 2, 5);
+        int source = grid.index(5, 0, 5);
         var req = TestRequests.fieldRequest(11L, snapshot, source);
 
         var expected = new ReverseDijkstra(new SearchWorkspace(grid)).compute(

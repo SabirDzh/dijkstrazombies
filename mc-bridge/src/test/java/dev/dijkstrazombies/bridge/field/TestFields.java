@@ -44,6 +44,20 @@ final class TestFields {
         int count = grid.voxelCount();
         byte[] pathType = new byte[count];
         Arrays.fill(pathType, PathTypeCode.OPEN);
+        int groundY = grid.originY();
+        int minY = grid.originY() - grid.radiusY();
+        int minX = grid.originX() - grid.radiusXZ();
+        int maxX = grid.originX() + grid.radiusXZ();
+        int minZ = grid.originZ() - grid.radiusXZ();
+        int maxZ = grid.originZ() + grid.radiusXZ();
+        for (int z = minZ; z <= maxZ; z++) {
+            for (int x = minX; x <= maxX; x++) {
+                for (int y = minY; y < groundY; y++) {
+                    pathType[grid.index(x, y, z)] = PathTypeCode.BLOCKED;
+                }
+                pathType[grid.index(x, groundY, z)] = PathTypeCode.WALKABLE;
+            }
+        }
         byte[] floorQ = new byte[count];
         long[] opacity = new long[(count + 63) >>> 6];
         return new VoxelSnapshot(grid, pathType, floorQ, opacity, PathTypeCode.defaultMalusTable(), epoch);

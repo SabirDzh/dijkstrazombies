@@ -42,7 +42,7 @@ class CostModelTest {
     }
 
     @Test
-    void fieldBuildAppliesMacroDampingAndCapsOccupancyStacking() {
+    void fieldBuildAppliesMacroDampingCapsOccupancyAndOmitsReservations() {
         var s = TestWorlds.flat(5, 4, 5);
         var cfg = ConfigSnapshot.defaults();
         var astarCost = new CostModel(cfg, false);
@@ -51,10 +51,13 @@ class CostModelTest {
         int to = s.grid().index(1, 0, 0);
 
         // maxStackCount = 4, cellPenalty = 4.0 -> capped at 16.0; macroDamping = 0.35 -> 5.6
+        // Reservations only apply when fieldBuild == false (individual A* / RouteExtractor).
         float direct = astarCost.cost(s, from, to, 0, 0, i -> 2.0f, i -> 10, i -> 2, TargetZone.none());
         float macro = fieldCost.cost(s, from, to, 0, 0, i -> 2.0f, i -> 10, i -> 2, TargetZone.none());
+        float macroZeroRes = fieldCost.cost(s, from, to, 0, 0, i -> 2.0f, i -> 10, i -> 0, TargetZone.none());
         assertThat(direct).isCloseTo(1.0f + 2.0f + 16.0f + 3.0f, offset(1e-4f));
-        assertThat(macro).isCloseTo(1.0f + 2.0f + 5.6f + 3.0f, offset(1e-4f));
+        assertThat(macro).isCloseTo(1.0f + 2.0f + 5.6f, offset(1e-4f));
+        assertThat(macro).isEqualTo(macroZeroRes);
     }
 
     @Test

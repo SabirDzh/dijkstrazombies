@@ -5,8 +5,10 @@ import dev.dijkstrazombies.core.world.VoxelGrid;
 import dev.dijkstrazombies.core.world.VoxelSnapshot;
 
 /**
- * 3D voxel step geometry matching ground zombie movement: 8 horizontal directions,
- * no diagonal corner cutting, +1 climb with headroom at y+2, and up to -3 safe drop.
+ * 3D voxel step geometry matching ground zombie movement (2-block adult height):
+ * 8 horizontal directions, no diagonal corner cutting at feet or head level,
+ * +1 climb with headroom checks at origin y+2 and target y+1, and up to -3 safe drop
+ * through a clear fall shaft onto the first standable landing cell.
  */
 public final class MovementRules {
     public static final int DIR_COUNT = 8;
@@ -56,7 +58,44 @@ public final class MovementRules {
         return dy > 0 ? horizontal + Math.max(0.0f, jumpUpExtraCost) : horizontal;
     }
 
-    /** Validates whether a step {@code from -> to} in direction {@code (dir, dy)} is legal. */
+    /** Returns {@code true} if a zombie can stand on {@code index} (WALKABLE/hazards, or WATER with {@code canFloat}). */
+    public static boolean isStandable(VoxelSnapshot snapshot, int index, boolean canFloat) {
+        if (!snapshot.isPassable(index)) {
+            return false;
+        }
+        byte code = PathTypeCode.code(snapshot.pathTypeAt(index));
+        if (code == PathTypeCode.OPEN) {
+            return false;
+        }
+        return canFloat || code != PathTypeCode.WATER;
+    }
+
+    /** Returns {@code true} if {@code index} is non-blocking for head/body clearance (including OPEN air). */
+    public static boolean isHeadClear(VoxelSnapshot snapshot, int index) {
+        return snapshot.isPassable(index);
+    }
+
+    /** Bounds-checked head clearance check for world coordinates {@code (x, y, z)}. */
+    public static boolean isHeadClear(VoxelSnapshot snapshot, VoxelGrid grid, int x, int y, int z) {
+        if (!grid.contains(x, y, z)) {
+            return false;
+        }
+        return snapshot.isPassable(grid.index(x, y, z));
+    }
+
+    /** Returns {@code true} if an adult zombie (height 2) can legally stand at {@code index}. */
+    public static boolean canOccupy(VoxelSnapshot snapshot, int index, boolean canFloat) {
+        VoxelGrid grid = snapshot.grid();
+        if (index < 0 || index >= grid.voxelCount() || !isStandable(snapshot, index, canFloat)) {
+            return false;
+        }
+        int x = grid.worldX(index);
+        int y = grid.worldY(index);
+        int z = grid.worldZ(index);
+        return isHeadClear(snapshot, grid, x, y + 1, z);
+    }
+
+    /** Validates whether a step {@code from -> to} in direction {@code (dir, dy)} is legal for a 2-block-tall mob. */
     public static boolean canStep(
             VoxelSnapshot snapshot, int from, int to, int dir, int dy, boolean canFloat) {
         if (dir < 0 || dir >= DIR_COUNT || dy < MIN_STEP_DY || dy > MAX_STEP_DY) {
@@ -67,10 +106,7 @@ public final class MovementRules {
         if (from < 0 || from >= count || to < 0 || to >= count) {
             return false;
         }
-        if (!snapshot.isPassable(from) || !snapshot.isPassable(to)) {
-            return false;
-        }
-        if (!canFloat && PathTypeCode.code(snapshot.pathTypeAt(to)) == PathTypeCode.WATER) {
+        if (!isStandable(snapshot, from, canFloat) || !isStandable(snapshot, to, canFloat)) {
             return false;
         }
 
@@ -84,19 +120,35 @@ public final class MovementRules {
             return false;
         }
 
+        if (!isHeadClear(snapshot, grid, fx, fy + 1, fz)
+                || !isHeadClear(snapshot, grid, tx, ty + 1, tz)) {
+            return false;
+        }
+
         if (dy > 0) {
-            if (!grid.contains(fx, fy + 2, fz)) {
+            if (!isHeadClear(snapshot, grid, fx, fy + 2, fz)) {
                 return false;
             }
-            if (!snapshot.isPassable(grid.index(fx, fy + 2, fz))) {
+        } else if (dy < 0) {
+            if (!isHeadClear(snapshot, grid, tx, fy, tz)
+                    || !isHeadClear(snapshot, grid, tx, fy + 1, tz)) {
                 return false;
+            }
+            for (int y = fy - 1; y >= ty + 1; y--) {
+                if (!grid.contains(tx, y, tz)) {
+                    return false;
+                }
+                int shaftIdx = grid.index(tx, y, tz);
+                if (!isHeadClear(snapshot, shaftIdx) || isStandable(snapshot, shaftIdx, canFloat)) {
+                    return false;
+                }
             }
         }
 
         if ((dir & 1) != 0) {
-            int checkY = Math.max(fy, ty);
-            if (!isCornerNeighborPassable(snapshot, grid, fx + DX[dir], checkY, fz, canFloat)
-                    || !isCornerNeighborPassable(snapshot, grid, fx, checkY, fz + DZ[dir], canFloat)) {
+            int cornerBaseY = Math.max(fy, ty);
+            if (!isCornerClear(snapshot, grid, fx + DX[dir], cornerBaseY, fz, canFloat)
+                    || !isCornerClear(snapshot, grid, fx, cornerBaseY, fz + DZ[dir], canFloat)) {
                 return false;
             }
         }
@@ -111,15 +163,18 @@ public final class MovementRules {
         return dh >= -3.0 - FLOOR_TOLERANCE_EPS && dh <= 0.6 + FLOOR_TOLERANCE_EPS;
     }
 
-    private static boolean isCornerNeighborPassable(
-            VoxelSnapshot snapshot, VoxelGrid grid, int x, int y, int z, boolean canFloat) {
-        if (!grid.contains(x, y, z)) {
+    private static boolean isCornerClear(
+            VoxelSnapshot snapshot, VoxelGrid grid, int x, int baseY, int z, boolean canFloat) {
+        if (!grid.contains(x, baseY, z) || !grid.contains(x, baseY + 1, z)) {
             return false;
         }
-        int idx = grid.index(x, y, z);
-        if (!snapshot.isPassable(idx)) {
+        int feetIdx = grid.index(x, baseY, z);
+        if (!isHeadClear(snapshot, feetIdx)) {
             return false;
         }
-        return canFloat || PathTypeCode.code(snapshot.pathTypeAt(idx)) != PathTypeCode.WATER;
+        if (!canFloat && PathTypeCode.code(snapshot.pathTypeAt(feetIdx)) == PathTypeCode.WATER) {
+            return false;
+        }
+        return isHeadClear(snapshot, grid.index(x, baseY + 1, z));
     }
 }

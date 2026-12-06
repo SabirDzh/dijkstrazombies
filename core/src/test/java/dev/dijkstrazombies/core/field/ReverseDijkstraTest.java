@@ -1,6 +1,7 @@
 package dev.dijkstrazombies.core.field;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import dev.dijkstrazombies.core.config.ConfigSnapshot;
@@ -49,7 +50,7 @@ class ReverseDijkstraTest {
     void balconyDescentIsAsymmetric() {
         var s = TestWorlds.balcony(9, 8, 9);
         int top = s.grid().index(4, 5, 4);
-        int bottom = s.grid().index(4, 3, 4);
+        int bottom = s.grid().index(5, 3, 4);
         var costs = new CostModel(ConfigSnapshot.defaults(), true);
         var workspace = new SearchWorkspace(s.grid());
         var solver = new ReverseDijkstra(workspace);
@@ -65,6 +66,33 @@ class ReverseDijkstraTest {
 
         assertThat(toBottom.distField()[top]).isFinite();
         assertThat(toTop.distField()[bottom]).isEqualTo(Float.POSITIVE_INFINITY);
+    }
+
+    @Test
+    void distinguishesInvalidArgsFromAirborneInBoundsPlayerSource() {
+        var s = TestWorlds.flat(9, 4, 9);
+        var costs = new CostModel(ConfigSnapshot.defaults(), true);
+        var solver = new ReverseDijkstra(new SearchWorkspace(s.grid()));
+
+        assertThatThrownBy(() -> solver.compute(
+                s, new int[]{0}, 0, costs, i -> 0f, i -> 0, i -> 0,
+                TargetZone.none(), 1000, 1L, 1, 1L, 0, 0L))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> solver.compute(
+                s, new int[]{s.grid().voxelCount()}, 1, costs, i -> 0f, i -> 0, i -> 0,
+                TargetZone.none(), 1000, 1L, 1, 1L, 0, 0L))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        // Player jumping in OPEN air (y=2) -> in bounds, 0 valid sources, not truncated, not usable.
+        int airborne = s.grid().index(4, 2, 4);
+        var unusable = solver.compute(
+                s, new int[]{airborne}, 1, costs, i -> 0f, i -> 0, i -> 0,
+                TargetZone.none(), 1000, 3L, 1, 1L, 0, 0L);
+        assertThat(unusable.validSourceCount()).isZero();
+        assertThat(unusable.truncated()).isFalse();
+        assertThat(unusable.isUsable()).isFalse();
+        assertThat(unusable.isFresh(0L, 0, 1L, 16)).isFalse();
+        assertThat(unusable.distField()[s.grid().index(4, 0, 4)]).isEqualTo(Float.POSITIVE_INFINITY);
     }
 
     @Test

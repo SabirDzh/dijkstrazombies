@@ -37,7 +37,8 @@ public final class ReferenceDijkstra {
             TargetZone targetZone) {
         VoxelGrid grid = snapshot.grid();
         int count = grid.voxelCount();
-        if (!snapshot.isPassable(start) || !snapshot.isPassable(goal)) {
+        if (!MovementRules.canOccupy(snapshot, start, false)
+                || !MovementRules.canOccupy(snapshot, goal, false)) {
             return new SearchResult(false, Float.POSITIVE_INFINITY, 0, false);
         }
 
@@ -91,7 +92,7 @@ public final class ReferenceDijkstra {
         int count = grid.voxelCount();
         float[] dist = new float[count];
         Arrays.fill(dist, Float.POSITIVE_INFINITY);
-        if (!snapshot.isPassable(start)) {
+        if (!MovementRules.canOccupy(snapshot, start, false)) {
             return dist;
         }
         boolean[] settled = new boolean[count];

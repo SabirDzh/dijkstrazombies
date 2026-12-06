@@ -20,6 +20,16 @@ public final class TestRequests {
         int count = grid.voxelCount();
         byte[] pathTypes = new byte[count];
         Arrays.fill(pathTypes, PathTypeCode.OPEN);
+        int minY = grid.originY() - grid.radiusY();
+        int minX = grid.originX() - grid.radiusXZ();
+        int maxX = grid.originX() + grid.radiusXZ();
+        int minZ = grid.originZ() - grid.radiusXZ();
+        int maxZ = grid.originZ() + grid.radiusXZ();
+        for (int z = minZ; z <= maxZ; z++) {
+            for (int x = minX; x <= maxX; x++) {
+                pathTypes[grid.index(x, minY, z)] = PathTypeCode.WALKABLE;
+            }
+        }
         byte[] floorQ = new byte[count];
         long[] opacity = new long[(count + 63) >>> 6];
         return new VoxelSnapshot(grid, pathTypes, floorQ, opacity, PathTypeCode.defaultMalusTable(), 1L);

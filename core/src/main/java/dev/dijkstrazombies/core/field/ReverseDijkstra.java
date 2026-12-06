@@ -10,6 +10,7 @@ import dev.dijkstrazombies.core.path.SearchWorkspace;
 import dev.dijkstrazombies.core.queue.Int4aryHeap;
 import dev.dijkstrazombies.core.world.VoxelGrid;
 import dev.dijkstrazombies.core.world.VoxelSnapshot;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -89,18 +90,44 @@ public final class ReverseDijkstra {
             throw new IllegalArgumentException("maxVisitedNodes must be positive: " + maxVisitedNodes);
         }
 
+        for (int i = 0; i < sourceCount; i++) {
+            int src = sources[i];
+            if (src < 0 || src >= voxelCount) {
+                throw new IllegalArgumentException(
+                        "Source index " + src + " out of grid bounds [0, " + voxelCount + ")");
+            }
+        }
+
         int gen = workspace.nextGeneration();
         float[] dist = workspace.dist;
         int[] visitStamp = workspace.visitStamp;
         Int4aryHeap heap = workspace.heap;
 
+        int validSourceCount = 0;
         for (int i = 0; i < sourceCount; i++) {
             int src = sources[i];
-            if (src >= 0 && src < voxelCount && snapshot.isPassable(src) && visitStamp[src] != gen) {
+            if (MovementRules.canOccupy(snapshot, src, canFloat) && visitStamp[src] != gen) {
                 visitStamp[src] = gen;
                 dist[src] = 0.0f;
                 heap.insert(src, 0.0f, gen);
+                validSourceCount++;
             }
+        }
+
+        if (validSourceCount == 0) {
+            float[] distField = new float[voxelCount];
+            Arrays.fill(distField, Float.POSITIVE_INFINITY);
+            return new CompletedField(
+                    fieldId,
+                    sourcePlayerId,
+                    worldEpoch,
+                    dimensionId,
+                    grid,
+                    distField,
+                    builtAtTick,
+                    0,
+                    false,
+                    0);
         }
 
         int visited = 0;
@@ -157,6 +184,7 @@ public final class ReverseDijkstra {
                 distField,
                 builtAtTick,
                 visited,
-                truncated);
+                truncated,
+                validSourceCount);
     }
 }

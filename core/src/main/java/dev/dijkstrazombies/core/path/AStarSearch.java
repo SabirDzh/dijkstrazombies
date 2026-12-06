@@ -81,7 +81,7 @@ public final class AStarSearch {
         if (start < 0 || start >= voxelCount || maxVisitedNodes <= 0 || heuristicWeight < 0.0f) {
             return new SearchResult(false, Float.POSITIVE_INFINITY, 0, false);
         }
-        if (!snapshot.isPassable(start)) {
+        if (!MovementRules.canOccupy(snapshot, start, canFloat)) {
             return new SearchResult(false, Float.POSITIVE_INFINITY, 0, false);
         }
         if (isGoal(start, goals, goalCount)) {

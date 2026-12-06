@@ -350,16 +350,13 @@ public final class FieldService {
 
     private static int resolvePassableSource(
             VoxelSnapshot snapshot, VoxelGrid grid, int x, int y, int z) {
-        if (grid.contains(x, y, z)) {
-            int idx = grid.index(x, y, z);
-            if (snapshot.isPassable(idx)) {
-                return idx;
-            }
-        }
-        if (grid.contains(x, y - 1, z)) {
-            int below = grid.index(x, y - 1, z);
-            if (snapshot.isPassable(below)) {
-                return below;
+        for (int dy = 0; dy >= -2; dy--) {
+            int sy = y + dy;
+            if (grid.contains(x, sy, z)) {
+                int idx = grid.index(x, sy, z);
+                if (dev.dijkstrazombies.core.path.MovementRules.canOccupy(snapshot, idx, false)) {
+                    return idx;
+                }
             }
         }
         return -1;
