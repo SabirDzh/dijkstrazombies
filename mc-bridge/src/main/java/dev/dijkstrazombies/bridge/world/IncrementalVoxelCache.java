@@ -8,7 +8,9 @@ import java.util.Objects;
 
 /**
  * Sliding-window incremental voxel cache that shifts overlapping rows via {@code System.arraycopy},
- * bounds main-thread sampling by a nanosecond budget, and publishes only complete snapshots.
+ * bounds main-thread sampling by a nanosecond budget, preserves partial initialization overlaps
+ * and dirty block invalidations across {@link #shiftTo(int, int, int)}, and publishes only
+ * complete snapshots.
  */
 public final class IncrementalVoxelCache {
     private static final long DEFAULT_BUDGET_NANOS = 250_000L;
@@ -24,20 +26,19 @@ public final class IncrementalVoxelCache {
     private byte[] workPathType;
     private byte[] workFloorQ;
     private long[] workOpacity;
+    private long[] workSampledBits;
     private byte[] scratchPathType;
     private byte[] scratchFloorQ;
     private long[] scratchOpacity;
+    private long[] scratchSampledBits;
     private final float[] malusTable = new float[PathTypeCode.COUNT];
 
-    private int overlapMinX;
-    private int overlapMaxX;
-    private int overlapMinY;
-    private int overlapMaxY;
-    private int overlapMinZ;
-    private int overlapMaxZ;
     private int nextRowIndex;
 
     private int[] dirtyIndices = new int[64];
+    private int[] dirtyScratchX = new int[64];
+    private int[] dirtyScratchY = new int[64];
+    private int[] dirtyScratchZ = new int[64];
     private int dirtyCount;
     private int dirtyHead;
 
@@ -57,13 +58,15 @@ public final class IncrementalVoxelCache {
         this.totalRows = sideY * sideXZ;
 
         int voxelCount = initialGrid.voxelCount();
-        int opacityWords = (voxelCount + 63) >>> 6;
+        int bitWords = (voxelCount + 63) >>> 6;
         this.workPathType = new byte[voxelCount];
         this.workFloorQ = new byte[voxelCount];
-        this.workOpacity = new long[opacityWords];
+        this.workOpacity = new long[bitWords];
+        this.workSampledBits = new long[bitWords];
         this.scratchPathType = new byte[voxelCount];
         this.scratchFloorQ = new byte[voxelCount];
-        this.scratchOpacity = new long[opacityWords];
+        this.scratchOpacity = new long[bitWords];
+        this.scratchSampledBits = new long[bitWords];
     }
 
     public VoxelGrid grid() {
@@ -112,10 +115,7 @@ public final class IncrementalVoxelCache {
         int dx = centerX - targetGrid.originX();
         int dy = centerY - targetGrid.originY();
         int dz = centerZ - targetGrid.originZ();
-        if (!complete
-                || Math.abs(dx) > radiusXZ / 2
-                || Math.abs(dy) > radiusY / 2
-                || Math.abs(dz) > radiusXZ / 2) {
+        if (Math.abs(dx) >= sideXZ || Math.abs(dy) >= sideY || Math.abs(dz) >= sideXZ) {
             startFullRebuild(centerX, centerY, centerZ);
             advanceWork();
             return;
@@ -130,15 +130,8 @@ public final class IncrementalVoxelCache {
             return;
         }
         int idx = targetGrid.index(x, y, z);
-        for (int i = dirtyHead; i < dirtyCount; i++) {
-            if (dirtyIndices[i] == idx) {
-                return;
-            }
-        }
-        if (dirtyCount == dirtyIndices.length) {
-            dirtyIndices = Arrays.copyOf(dirtyIndices, dirtyIndices.length << 1);
-        }
-        dirtyIndices[dirtyCount++] = idx;
+        clearSampledBit(idx);
+        queueDirtyIndex(idx);
     }
 
     public void tick() {
@@ -154,17 +147,14 @@ public final class IncrementalVoxelCache {
         this.dirtyCount = 0;
         this.dirtyHead = 0;
         this.nextRowIndex = 0;
+        Arrays.fill(this.workSampledBits, 0L);
     }
 
     private void startFullRebuild(int centerX, int centerY, int centerZ) {
         this.targetGrid = new VoxelGrid(centerX, centerY, centerZ, radiusXZ, radiusY);
         Arrays.fill(workOpacity, 0L);
-        this.overlapMinX = 0;
-        this.overlapMaxX = 0;
-        this.overlapMinY = 0;
-        this.overlapMaxY = 0;
-        this.overlapMinZ = 0;
-        this.overlapMaxZ = 0;
+        Arrays.fill(workSampledBits, 0L);
+        this.initialized = true;
         this.nextRowIndex = 0;
         this.dirtyCount = 0;
         this.dirtyHead = 0;
@@ -173,8 +163,24 @@ public final class IncrementalVoxelCache {
     }
 
     private void applyIncrementalShift(int centerX, int centerY, int centerZ, int dx, int dy, int dz) {
+        VoxelGrid previousGrid = this.targetGrid;
+        int pendingCount = Math.max(0, dirtyCount - dirtyHead);
+        if (pendingCount > 0 && dirtyScratchX.length < pendingCount) {
+            int nextLen = Math.max(dirtyScratchX.length << 1, pendingCount);
+            dirtyScratchX = new int[nextLen];
+            dirtyScratchY = new int[nextLen];
+            dirtyScratchZ = new int[nextLen];
+        }
+        for (int i = 0; i < pendingCount; i++) {
+            int oldIdx = dirtyIndices[dirtyHead + i];
+            dirtyScratchX[i] = previousGrid.worldX(oldIdx);
+            dirtyScratchY[i] = previousGrid.worldY(oldIdx);
+            dirtyScratchZ[i] = previousGrid.worldZ(oldIdx);
+        }
+
         this.targetGrid = new VoxelGrid(centerX, centerY, centerZ, radiusXZ, radiusY);
         Arrays.fill(scratchOpacity, 0L);
+        Arrays.fill(scratchSampledBits, 0L);
 
         int minLx = Math.max(0, -dx);
         int maxLx = Math.min(sideXZ, sideXZ - dx);
@@ -184,19 +190,28 @@ public final class IncrementalVoxelCache {
         int maxLz = Math.min(sideXZ, sideXZ - dz);
         int copyLen = maxLx - minLx;
 
-        for (int newLy = minLy; newLy < maxLy; newLy++) {
-            int oldLy = newLy + dy;
-            for (int newLz = minLz; newLz < maxLz; newLz++) {
-                int oldLz = newLz + dz;
-                int oldRowBase = ((oldLy * sideXZ) + oldLz) * sideXZ + (minLx + dx);
-                int newRowBase = ((newLy * sideXZ) + newLz) * sideXZ + minLx;
-                System.arraycopy(workPathType, oldRowBase, scratchPathType, newRowBase, copyLen);
-                System.arraycopy(workFloorQ, oldRowBase, scratchFloorQ, newRowBase, copyLen);
-                for (int k = 0; k < copyLen; k++) {
-                    int oldIdx = oldRowBase + k;
-                    if ((workOpacity[oldIdx >>> 6] & (1L << (oldIdx & 63))) != 0L) {
+        if (copyLen > 0) {
+            for (int newLy = minLy; newLy < maxLy; newLy++) {
+                int oldLy = newLy + dy;
+                for (int newLz = minLz; newLz < maxLz; newLz++) {
+                    int oldLz = newLz + dz;
+                    int oldRowBase = ((oldLy * sideXZ) + oldLz) * sideXZ + (minLx + dx);
+                    int newRowBase = ((newLy * sideXZ) + newLz) * sideXZ + minLx;
+                    System.arraycopy(workPathType, oldRowBase, scratchPathType, newRowBase, copyLen);
+                    System.arraycopy(workFloorQ, oldRowBase, scratchFloorQ, newRowBase, copyLen);
+                    for (int k = 0; k < copyLen; k++) {
+                        int oldIdx = oldRowBase + k;
+                        int oldWord = oldIdx >>> 6;
+                        long oldMask = 1L << (oldIdx & 63);
                         int newIdx = newRowBase + k;
-                        scratchOpacity[newIdx >>> 6] |= 1L << (newIdx & 63);
+                        int newWord = newIdx >>> 6;
+                        long newMask = 1L << (newIdx & 63);
+                        if ((workSampledBits[oldWord] & oldMask) != 0L) {
+                            scratchSampledBits[newWord] |= newMask;
+                            if ((workOpacity[oldWord] & oldMask) != 0L) {
+                                scratchOpacity[newWord] |= newMask;
+                            }
+                        }
                     }
                 }
             }
@@ -214,17 +229,46 @@ public final class IncrementalVoxelCache {
         workOpacity = scratchOpacity;
         scratchOpacity = tmpOp;
 
-        this.overlapMinX = minLx;
-        this.overlapMaxX = maxLx;
-        this.overlapMinY = minLy;
-        this.overlapMaxY = maxLy;
-        this.overlapMinZ = minLz;
-        this.overlapMaxZ = maxLz;
+        long[] tmpSb = workSampledBits;
+        workSampledBits = scratchSampledBits;
+        scratchSampledBits = tmpSb;
+
         this.nextRowIndex = 0;
         this.dirtyCount = 0;
         this.dirtyHead = 0;
         this.complete = false;
         this.published = null;
+
+        for (int i = 0; i < pendingCount; i++) {
+            int wx = dirtyScratchX[i];
+            int wy = dirtyScratchY[i];
+            int wz = dirtyScratchZ[i];
+            if (targetGrid.contains(wx, wy, wz)) {
+                int newIdx = targetGrid.index(wx, wy, wz);
+                clearSampledBit(newIdx);
+                queueDirtyIndex(newIdx);
+            }
+        }
+    }
+
+    private void queueDirtyIndex(int idx) {
+        for (int i = dirtyHead; i < dirtyCount; i++) {
+            if (dirtyIndices[i] == idx) {
+                return;
+            }
+        }
+        if (dirtyCount == dirtyIndices.length) {
+            dirtyIndices = Arrays.copyOf(dirtyIndices, dirtyIndices.length << 1);
+        }
+        dirtyIndices[dirtyCount++] = idx;
+    }
+
+    private void clearSampledBit(int index) {
+        workSampledBits[index >>> 6] &= ~(1L << (index & 63));
+    }
+
+    private boolean isSampled(int index) {
+        return (workSampledBits[index >>> 6] & (1L << (index & 63))) != 0L;
     }
 
     private void advanceWork() {
@@ -240,16 +284,10 @@ public final class IncrementalVoxelCache {
             int wz = minWorldZ + lz;
             int rowOffset = nextRowIndex * sideXZ;
 
-            if (ly < overlapMinY || ly >= overlapMaxY || lz < overlapMinZ || lz >= overlapMaxZ) {
-                for (int lx = 0; lx < sideXZ; lx++) {
-                    sampleVoxel(rowOffset + lx, minWorldX + lx, wy, wz);
-                }
-            } else {
-                for (int lx = 0; lx < overlapMinX; lx++) {
-                    sampleVoxel(rowOffset + lx, minWorldX + lx, wy, wz);
-                }
-                for (int lx = overlapMaxX; lx < sideXZ; lx++) {
-                    sampleVoxel(rowOffset + lx, minWorldX + lx, wy, wz);
+            for (int lx = 0; lx < sideXZ; lx++) {
+                int idx = rowOffset + lx;
+                if (!isSampled(idx)) {
+                    sampleVoxel(idx, minWorldX + lx, wy, wz);
                 }
             }
 
@@ -261,7 +299,9 @@ public final class IncrementalVoxelCache {
 
         while (dirtyHead < dirtyCount) {
             int idx = dirtyIndices[dirtyHead++];
-            sampleVoxel(idx, targetGrid.worldX(idx), targetGrid.worldY(idx), targetGrid.worldZ(idx));
+            if (!isSampled(idx)) {
+                sampleVoxel(idx, targetGrid.worldX(idx), targetGrid.worldY(idx), targetGrid.worldZ(idx));
+            }
             if (dirtyHead < dirtyCount && System.nanoTime() >= deadline) {
                 complete = false;
                 published = null;
@@ -275,7 +315,6 @@ public final class IncrementalVoxelCache {
             malusTable[code] = sampler.malus((byte) code);
         }
         complete = true;
-        initialized = true;
         epoch++;
         published = new VoxelSnapshot(targetGrid, workPathType, workFloorQ, workOpacity, malusTable, epoch);
     }
@@ -290,5 +329,6 @@ public final class IncrementalVoxelCache {
         } else {
             workOpacity[word] &= ~bit;
         }
+        workSampledBits[word] |= bit;
     }
 }

@@ -88,4 +88,66 @@ class IncrementalVoxelCacheTest {
         assertThat(cache.snapshot().epoch()).isGreaterThan(firstEpoch);
         assertThat(cache.snapshot().pathTypeAt(1, 0, 1)).isEqualTo((byte) 0);
     }
+
+    @Test
+    void partialInitializationResumesAndPreservesOverlapAcrossShift() {
+        var sampler = new SlowSampler();
+        var grid = new VoxelGrid(0, 0, 0, 3, 1); // sideXZ=7, sideY=3, 21 rows, 147 voxels
+        var cache = new IncrementalVoxelCache(sampler, grid);
+        cache.setBudgetNanosForTest(1L); // forces 1 row per call
+
+        for (int t = 0; t < 4; t++) {
+            cache.shiftTo(0, 0, 0);
+            assertThat(cache.isComplete()).isFalse();
+        }
+        int partialSamples = sampler.sampleCount();
+        assertThat(partialSamples).isEqualTo(4 * grid.sideXZ());
+
+        // Shift East by 1 before initialization completed; finish with generous budget.
+        cache.setBudgetNanosForTest(10_000_000_000L);
+        cache.shiftTo(1, 0, 0);
+        assertThat(cache.isComplete()).isTrue();
+        assertThat(cache.snapshot()).isNotNull();
+        // Overlap rows already sampled at (0,0,0) were preserved instead of restarting from scratch.
+        assertThat(sampler.sampleCount()).isLessThan(partialSamples + grid.voxelCount());
+    }
+
+    @Test
+    void shiftPreservesPendingDirtyInvalidationsWithinOverlap() {
+        var grid = new VoxelGrid(0, 0, 0, 3, 1);
+        final byte[] dynamicType = {1};
+        BlockSampler dynamicSampler = new BlockSampler() {
+            @Override
+            public byte pathType(int x, int y, int z) {
+                return (x == 1 && y == 0 && z == 1) ? dynamicType[0] : (byte) 1;
+            }
+
+            @Override
+            public byte floorHeightQ(int x, int y, int z) {
+                return 0;
+            }
+
+            @Override
+            public boolean opaque(int x, int y, int z) {
+                return false;
+            }
+
+            @Override
+            public float malus(byte pathTypeCode) {
+                return pathTypeCode == 0 ? -1.0f : 0.0f;
+            }
+        };
+
+        var cache = new IncrementalVoxelCache(dynamicSampler, grid);
+        cache.setBudgetNanosForTest(1_000_000_000L);
+        cache.shiftTo(0, 0, 0);
+        assertThat(cache.snapshot().pathTypeAt(1, 0, 1)).isEqualTo((byte) 1);
+
+        // Mutate and invalidate (1,0,1), then immediately shift East before tick() drains dirtyIndices.
+        dynamicType[0] = 0;
+        cache.invalidate(1, 0, 1);
+        cache.shiftTo(1, 0, 0);
+        assertThat(cache.isComplete()).isTrue();
+        assertThat(cache.snapshot().pathTypeAt(1, 0, 1)).isZero();
+    }
 }

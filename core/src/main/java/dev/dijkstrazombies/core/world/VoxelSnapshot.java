@@ -94,9 +94,9 @@ public final class VoxelSnapshot {
         return (opacityBits[index >>> 6] & (1L << (index & 63))) != 0L;
     }
 
-    /** Returns the absolute floor Y height quantized in 1/16-block steps. */
+    /** Returns the absolute floor Y height quantized in signed 1/16-block steps. */
     public double floorHeight(int index) {
-        return grid.worldY(index) + (floorHeightQ[index] & 0x0F) / 16.0;
+        return grid.worldY(index) + floorHeightQ[index] / 16.0;
     }
 
     public float malus(int index) {

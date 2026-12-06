@@ -93,6 +93,20 @@ public final class NeoForgeVoxelWorldView implements VoxelWorldView {
         cachesByPlayer.clear();
     }
 
+    static byte quantizeFloorOffset(double floorY, int y) {
+        if (!Double.isFinite(floorY)) {
+            return 0;
+        }
+        long quantized = Math.round((floorY - y) * 16.0);
+        if (quantized < Byte.MIN_VALUE) {
+            return Byte.MIN_VALUE;
+        }
+        if (quantized > Byte.MAX_VALUE) {
+            return Byte.MAX_VALUE;
+        }
+        return (byte) quantized;
+    }
+
     private record PlayerCache(IncrementalVoxelCache cache, MainThreadSampler sampler) {
     }
 
@@ -142,14 +156,7 @@ public final class NeoForgeVoxelWorldView implements VoxelWorldView {
             } else {
                 floorY = WalkNodeEvaluator.getFloorLevel(level, pos);
             }
-            long quantized = Math.round((floorY - y) * 16.0);
-            if (quantized < 0L) {
-                return 0;
-            }
-            if (quantized > 15L) {
-                return 15;
-            }
-            return (byte) quantized;
+            return quantizeFloorOffset(floorY, y);
         }
 
         @Override

@@ -46,6 +46,9 @@ class VoxelSnapshotTest {
 
         int blockedIdx = grid.index(11, 64, 10);
         pathTypes[blockedIdx] = PathTypeCode.BLOCKED;
+        int negativeIdx = grid.index(9, 64, 10);
+        pathTypes[negativeIdx] = PathTypeCode.WALKABLE;
+        floorQ[negativeIdx] = -8; // -0.5 blocks (e.g. standing on bottom slab below)
 
         var snapshot = new VoxelSnapshot(grid, pathTypes, floorQ, opacity, malus, 42L);
         pathTypes[idx] = PathTypeCode.BLOCKED; // caller mutation must not leak
@@ -56,6 +59,7 @@ class VoxelSnapshotTest {
         assertThat(snapshot.isOpaque(idx)).isTrue();
         assertThat(snapshot.isOpaque(blockedIdx)).isFalse();
         assertThat(snapshot.floorHeight(idx)).isCloseTo(64.5, within(1e-9));
+        assertThat(snapshot.floorHeight(negativeIdx)).isCloseTo(63.5, within(1e-9));
         assertThat(snapshot.malus(idx)).isEqualTo(8.0f);
         assertThat(snapshot.isPassable(idx)).isTrue();
         assertThat(snapshot.isPassable(blockedIdx)).isFalse();

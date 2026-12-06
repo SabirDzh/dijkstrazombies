@@ -46,11 +46,16 @@ final class AsyncRequestExecutor<Req, Res> {
     CompletableFuture<Res> submit(Req request) {
         Objects.requireNonNull(request, "request");
         long requestId = idExtractor.applyAsLong(request);
+        int neededCapacity = capacityExtractor.applyAsInt(request);
+        if (neededCapacity <= 0) {
+            throw new IllegalArgumentException("Workspace capacity must be positive: " + neededCapacity);
+        }
+
         long submitEpoch = epoch.get();
         CompletableFuture<Res> future = new CompletableFuture<>();
         pendingFutures.put(requestId, future);
 
-        Runnable task = () -> execute(request, requestId, submitEpoch, future);
+        Runnable task = () -> execute(request, requestId, neededCapacity, submitEpoch, future);
         if (!asyncEnabled) {
             task.run();
             return future;
@@ -84,6 +89,10 @@ final class AsyncRequestExecutor<Req, Res> {
         return asyncEnabled ? pool.queueDepth() : 0;
     }
 
+    int pendingCount() {
+        return pendingFutures.size();
+    }
+
     boolean isAsync() {
         return asyncEnabled;
     }
@@ -98,30 +107,37 @@ final class AsyncRequestExecutor<Req, Res> {
     private void execute(
             Req request,
             long requestId,
+            int neededCapacity,
             long submitEpoch,
             CompletableFuture<Res> future) {
-        if (epoch.get() != submitEpoch) {
-            pendingFutures.remove(requestId, future);
-            future.cancel(false);
-            return;
-        }
-
-        int neededCapacity = capacityExtractor.applyAsInt(request);
-        SearchWorkspace workspace = localWorkspace.get();
-        if (workspace == null || workspace.capacity() < neededCapacity) {
-            workspace = new SearchWorkspace(neededCapacity);
-            localWorkspace.set(workspace);
-        }
-
-        Res result = runner.apply(request, workspace);
-        synchronized (publishLock) {
-            pendingFutures.remove(requestId, future);
+        try {
             if (epoch.get() != submitEpoch) {
                 future.cancel(false);
                 return;
             }
-            completed.put(requestId, result);
-            future.complete(result);
+
+            SearchWorkspace workspace = localWorkspace.get();
+            if (workspace == null || workspace.capacity() < neededCapacity) {
+                workspace = new SearchWorkspace(neededCapacity);
+                localWorkspace.set(workspace);
+            }
+
+            Res result = runner.apply(request, workspace);
+            synchronized (publishLock) {
+                if (epoch.get() != submitEpoch) {
+                    future.cancel(false);
+                    return;
+                }
+                completed.put(requestId, result);
+                future.complete(result);
+            }
+        } catch (Throwable failure) {
+            future.completeExceptionally(failure);
+            if (failure instanceof Error err) {
+                throw err;
+            }
+        } finally {
+            pendingFutures.remove(requestId, future);
         }
     }
 }
