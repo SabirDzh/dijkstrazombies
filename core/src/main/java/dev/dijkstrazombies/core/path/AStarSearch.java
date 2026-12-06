@@ -11,7 +11,8 @@ import java.util.Objects;
 
 /**
  * Allocation-free A* search over {@link VoxelSnapshot} supporting admissible (w = 1.0)
- * and weighted (w > 1.0) heuristic modes.
+ * and weighted (w > 1.0) heuristic modes with stride-indexed neighbor traversal and
+ * single-byte step-code path reconstruction.
  */
 public final class AStarSearch {
     private final SearchWorkspace workspace;
@@ -89,20 +90,45 @@ public final class AStarSearch {
             return new SearchResult(true, 0.0f, 1, false);
         }
 
+        int sideXZ = grid.sideXZ();
+        int sideY = grid.sideY();
+        int sliceStride = grid.sliceStride();
+        int minX = grid.minWorldX();
+        int minY = grid.minWorldY();
+        int minZ = grid.minWorldZ();
+
+        workspace.ensureGoalCapacity(goalCount);
+        int[] gx = workspace.goalX();
+        int[] gy = workspace.goalY();
+        int[] gz = workspace.goalZ();
+        for (int i = 0; i < goalCount; i++) {
+            int g = goals[i];
+            gx[i] = grid.worldX(g);
+            gy[i] = grid.worldY(g);
+            gz[i] = grid.worldZ(g);
+        }
+
+        TargetZone activeZone = (targetZone != null && !targetZone.isEmpty()) ? targetZone : null;
+
         int gen = workspace.nextGeneration();
         float[] dist = workspace.dist;
-        int[] parent = workspace.parent;
         byte[] parentDir = workspace.parentDir;
         int[] visitStamp = workspace.visitStamp;
         Int4aryHeap heap = workspace.heap;
 
         visitStamp[start] = gen;
         dist[start] = 0.0f;
-        parent[start] = -1;
         parentDir[start] = -1;
+
+        int startSlice = start / sliceStride;
+        int startRem = start - startSlice * sliceStride;
+        int startZRel = startRem / sideXZ;
+        int startXRel = startRem - startZRel * sideXZ;
         float startF = heuristicWeight == 0.0f
                 ? 0.0f
-                : heuristicWeight * minHeuristic(grid, start, goals, goalCount, costModel);
+                : heuristicWeight * minHeuristic(
+                        minX + startXRel, minY + startSlice, minZ + startZRel,
+                        gx, gy, gz, goalCount);
         heap.insert(start, startF, gen);
 
         int visited = 0;
@@ -110,22 +136,47 @@ public final class AStarSearch {
             int u = heap.poll();
             visited++;
             if (isGoal(u, goals, goalCount)) {
-                reconstructPath(u, parent, parentDir, out);
+                reconstructPath(u, parentDir, sideXZ, sliceStride, out);
                 return new SearchResult(true, dist[u], visited, false);
             }
             if (visited >= maxVisitedNodes) {
                 return new SearchResult(false, Float.POSITIVE_INFINITY, visited, true);
             }
 
+            int uSlice = u / sliceStride;
+            int uRem = u - uSlice * sliceStride;
+            int uzRel = uRem / sideXZ;
+            int uxRel = uRem - uzRel * sideXZ;
+            int ux = minX + uxRel;
+            int uy = minY + uSlice;
+            int uz = minZ + uzRel;
             float gU = dist[u];
+
             for (int dir = 0; dir < MovementRules.DIR_COUNT; dir++) {
+                int dx = MovementRules.dirOffsetX(dir);
+                int dz = MovementRules.dirOffsetZ(dir);
+                int vxRel = uxRel + dx;
+                int vzRel = uzRel + dz;
+                if (vxRel < 0 || vxRel >= sideXZ || vzRel < 0 || vzRel >= sideXZ) {
+                    continue;
+                }
+                int vx = ux + dx;
+                int vz = uz + dz;
+                int horizBase = u + dx + dz * sideXZ;
+
                 for (int dy = MovementRules.MIN_STEP_DY; dy <= MovementRules.MAX_STEP_DY; dy++) {
-                    int v = MovementRules.neighbor(grid, u, dir, dy);
-                    if (v < 0 || !MovementRules.canStep(snapshot, u, v, dir, dy, canFloat)) {
+                    int vyRel = uSlice + dy;
+                    if (vyRel < 0 || vyRel >= sideY) {
                         continue;
                     }
-                    float edgeCost = costModel.cost(
-                            snapshot, u, v, dir, dy, gaze, occupancy, reservations, targetZone);
+                    int vy = uy + dy;
+                    int v = horizBase + dy * sliceStride;
+                    if (!MovementRules.canStepFromChecked(
+                            snapshot, grid, u, ux, uy, uz, v, vx, vy, vz, dir, dy, canFloat)) {
+                        continue;
+                    }
+                    float edgeCost = costModel.costValidatedUnpacked(
+                            snapshot, v, vx, vy, vz, dir, dy, gaze, occupancy, reservations, activeZone);
                     if (!Float.isFinite(edgeCost)) {
                         continue;
                     }
@@ -133,19 +184,17 @@ public final class AStarSearch {
                     if (visitStamp[v] != gen) {
                         visitStamp[v] = gen;
                         dist[v] = tentative;
-                        parent[v] = u;
-                        parentDir[v] = (byte) dir;
+                        parentDir[v] = SearchWorkspace.encodeStep(dir, dy);
                         float f = tentative + (heuristicWeight == 0.0f
                                 ? 0.0f
-                                : heuristicWeight * minHeuristic(grid, v, goals, goalCount, costModel));
+                                : heuristicWeight * minHeuristic(vx, vy, vz, gx, gy, gz, goalCount));
                         heap.insert(v, f, gen);
                     } else if (tentative < dist[v]) {
                         dist[v] = tentative;
-                        parent[v] = u;
-                        parentDir[v] = (byte) dir;
+                        parentDir[v] = SearchWorkspace.encodeStep(dir, dy);
                         float f = tentative + (heuristicWeight == 0.0f
                                 ? 0.0f
-                                : heuristicWeight * minHeuristic(grid, v, goals, goalCount, costModel));
+                                : heuristicWeight * minHeuristic(vx, vy, vz, gx, gy, gz, goalCount));
                         float existingKey = heap.keyOf(v, gen);
                         if (Float.isNaN(existingKey)) {
                             heap.insert(v, f, gen);
@@ -169,10 +218,13 @@ public final class AStarSearch {
     }
 
     private static float minHeuristic(
-            VoxelGrid grid, int from, int[] goals, int goalCount, CostModel costModel) {
+            int fx, int fy, int fz, int[] gx, int[] gy, int[] gz, int goalCount) {
+        if (goalCount == 1) {
+            return AdmissibleHeuristic.estimateCoords(fx, fy, fz, gx[0], gy[0], gz[0]);
+        }
         float best = Float.POSITIVE_INFINITY;
         for (int i = 0; i < goalCount; i++) {
-            float h = costModel.heuristic(grid, from, goals[i]);
+            float h = AdmissibleHeuristic.estimateCoords(fx, fy, fz, gx[i], gy[i], gz[i]);
             if (h < best) {
                 best = h;
             }
@@ -180,11 +232,19 @@ public final class AStarSearch {
         return best;
     }
 
-    private static void reconstructPath(int goal, int[] parent, byte[] parentDir, PathBuffer out) {
+    private static void reconstructPath(
+            int goal, byte[] parentDir, int sideXZ, int sliceStride, PathBuffer out) {
         int cur = goal;
-        while (cur != -1) {
-            out.add(cur, parentDir[cur]);
-            cur = parent[cur];
+        while (true) {
+            byte code = parentDir[cur];
+            if (code == -1) {
+                out.add(cur, (byte) -1);
+                break;
+            }
+            int dir = SearchWorkspace.decodeDir(code);
+            int dy = SearchWorkspace.decodeDy(code);
+            out.add(cur, (byte) dir);
+            cur -= MovementRules.stepOffset(dir, dy, sideXZ, sliceStride);
         }
         out.reverse();
     }

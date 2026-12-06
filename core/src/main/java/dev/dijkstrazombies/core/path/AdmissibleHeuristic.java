@@ -18,9 +18,20 @@ public final class AdmissibleHeuristic {
         if (fromIndex == toIndex) {
             return 0.0f;
         }
-        int adx = Math.abs(grid.worldX(toIndex) - grid.worldX(fromIndex));
-        int adz = Math.abs(grid.worldZ(toIndex) - grid.worldZ(fromIndex));
-        int dy = grid.worldY(toIndex) - grid.worldY(fromIndex);
+        return estimateCoords(
+                grid.worldX(fromIndex),
+                grid.worldY(fromIndex),
+                grid.worldZ(fromIndex),
+                grid.worldX(toIndex),
+                grid.worldY(toIndex),
+                grid.worldZ(toIndex));
+    }
+
+    /** Division-free octile+vertical lower bound for pre-unpacked coordinates. */
+    public static float estimateCoords(int fx, int fy, int fz, int tx, int ty, int tz) {
+        int adx = Math.abs(tx - fx);
+        int adz = Math.abs(tz - fz);
+        int dy = ty - fy;
 
         int maxXZ = Math.max(adx, adz);
         int minXZ = Math.min(adx, adz);

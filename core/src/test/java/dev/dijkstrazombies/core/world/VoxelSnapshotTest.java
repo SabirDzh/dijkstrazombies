@@ -13,8 +13,8 @@ class VoxelSnapshotTest {
         assertThat(grid.voxelCount()).isEqualTo(65 * 49 * 65);
         assertThat(VoxelSnapshot.estimatedSnapshotBytes(grid)).isEqualTo(2L * 207_025L + 25_880L);
         assertThat(VoxelSnapshot.estimatedPerPlayerBytes(grid)).isEqualTo(10L * 207_025L + 25_880L);
-        assertThat(VoxelSnapshot.estimatedPerWorkerBytes(grid)).isEqualTo(29L * 207_025L);
-        assertThat(VoxelSnapshot.estimatedWorkingSetBytes(grid)).isEqualTo(31L * 207_025L + 25_880L);
+        assertThat(VoxelSnapshot.estimatedPerWorkerBytes(grid)).isEqualTo(21L * 207_025L);
+        assertThat(VoxelSnapshot.estimatedWorkingSetBytes(grid)).isEqualTo(23L * 207_025L + 25_880L);
     }
 
     @Test

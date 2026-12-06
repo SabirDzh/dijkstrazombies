@@ -74,6 +74,38 @@ public final class CostModel {
         if (!snapshot.isPassable(to)) {
             return Float.POSITIVE_INFINITY;
         }
+        VoxelGrid grid = snapshot.grid();
+        TargetZone activeZone = (targetZone != null && !targetZone.isEmpty()) ? targetZone : null;
+        return costValidatedUnpacked(
+                snapshot,
+                to,
+                grid.worldX(to),
+                grid.worldY(to),
+                grid.worldZ(to),
+                dir,
+                dy,
+                gaze,
+                occupancy,
+                reservations,
+                activeZone);
+    }
+
+    /**
+     * Fast edge cost evaluator for callers that have already verified passability of {@code to}
+     * via {@link MovementRules}, unpacked {@code (tx, ty, tz)}, and stripped {@link TargetZone#none()}.
+     */
+    public float costValidatedUnpacked(
+            VoxelSnapshot snapshot,
+            int to,
+            int tx,
+            int ty,
+            int tz,
+            int dir,
+            int dy,
+            GazeView gaze,
+            OccupancyView occupancy,
+            ReservationView reservations,
+            TargetZone activeTargetZone) {
         float base = MovementRules.baseCost(dir, dy, jumpUpExtraCost);
         float malus = snapshot.malus(to);
 
@@ -81,9 +113,7 @@ public final class CostModel {
         float occPenalty = 0.0f;
         float resPenalty = 0.0f;
 
-        VoxelGrid grid = snapshot.grid();
-        boolean exempt = targetZone != null
-                && targetZone.contains(grid.worldX(to), grid.worldY(to), grid.worldZ(to));
+        boolean exempt = activeTargetZone != null && activeTargetZone.contains(tx, ty, tz);
         if (!exempt) {
             if (gazeEnabled && gaze != null) {
                 gazePenalty = Math.max(0.0f, gaze.penaltyAt(to));

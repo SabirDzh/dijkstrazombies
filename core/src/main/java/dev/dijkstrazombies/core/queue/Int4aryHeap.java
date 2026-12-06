@@ -4,19 +4,18 @@ import java.util.Arrays;
 import java.util.NoSuchElementException;
 
 /**
- * Primitive 4-ary min-heap indexed by integer node IDs with O(1) generation-stamped resets
- * and in-place decrease-key without duplicate entries or object allocations.
+ * Primitive 4-ary min-heap indexed by integer node IDs with in-place decrease-key,
+ * zero duplicate entries, and O(size) cleanup across active frontier nodes without an extra
+ * per-capacity stamp array.
  */
 public final class Int4aryHeap {
     public static final int NOT_PRESENT = -1;
-    public static final int BYTES_PER_CAPACITY =
-            Integer.BYTES + Float.BYTES + Integer.BYTES + Integer.BYTES;
+    public static final int BYTES_PER_CAPACITY = Integer.BYTES + Float.BYTES + Integer.BYTES;
 
     private final int capacity;
     private final int[] heapNode;
     private final float[] heapKey;
     private final int[] nodePosInHeap;
-    private final int[] nodeStamp;
 
     private int size;
     private int activeGeneration;
@@ -29,22 +28,20 @@ public final class Int4aryHeap {
         this.heapNode = new int[capacity];
         this.heapKey = new float[capacity];
         this.nodePosInHeap = new int[capacity];
-        this.nodeStamp = new int[capacity];
+        Arrays.fill(this.nodePosInHeap, NOT_PRESENT);
         this.size = 0;
         this.activeGeneration = 0;
     }
 
     /**
-     * Clears the heap in O(1) by advancing the active generation stamp.
-     * Falls back to zeroing the stamp array only when generation wraps around.
+     * Clears the heap in O(active size) by resetting positions only for currently queued nodes.
      */
     public void clear(int generation) {
         if (generation <= 0) {
             throw new IllegalArgumentException("Generation must be positive: " + generation);
         }
-        if (generation <= activeGeneration) {
-            // Generation wrapped around; clear old stamps so prior membership cannot alias.
-            Arrays.fill(nodeStamp, 0);
+        for (int i = 0; i < size; i++) {
+            nodePosInHeap[heapNode[i]] = NOT_PRESENT;
         }
         this.activeGeneration = generation;
         this.size = 0;
@@ -64,7 +61,7 @@ public final class Int4aryHeap {
 
     public int positionOf(int node, int generation) {
         validateNode(node);
-        if (generation <= 0 || generation != activeGeneration || nodeStamp[node] != generation) {
+        if (generation <= 0 || generation != activeGeneration) {
             return NOT_PRESENT;
         }
         return nodePosInHeap[node];
@@ -80,14 +77,13 @@ public final class Int4aryHeap {
         validateNode(node);
         validateGeneration(generation);
         validateKey(key);
-        if (nodeStamp[node] == generation && nodePosInHeap[node] != NOT_PRESENT) {
+        if (nodePosInHeap[node] != NOT_PRESENT) {
             throw new IllegalStateException("Node " + node + " is already in heap for generation " + generation);
         }
         int pos = size++;
         heapNode[pos] = node;
         heapKey[pos] = key;
         nodePosInHeap[node] = pos;
-        nodeStamp[node] = generation;
         siftUp(pos);
     }
 
@@ -95,10 +91,10 @@ public final class Int4aryHeap {
         validateNode(node);
         validateGeneration(generation);
         validateKey(key);
-        if (nodeStamp[node] != generation || nodePosInHeap[node] == NOT_PRESENT) {
+        int pos = nodePosInHeap[node];
+        if (pos == NOT_PRESENT) {
             throw new IllegalStateException("Node " + node + " is not present in generation " + generation);
         }
-        int pos = nodePosInHeap[node];
         if (key >= heapKey[pos]) {
             throw new IllegalArgumentException(
                     "New key " + key + " must be strictly less than current key " + heapKey[pos]);

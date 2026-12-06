@@ -35,6 +35,11 @@ public final class MovementRules {
         return (dir & 1) != 0;
     }
 
+    /** Returns the stride offset delta between {@code from} and {@code to} for a valid step. */
+    public static int stepOffset(int dir, int dy, int sideXZ, int sliceStride) {
+        return DX[dir] + DZ[dir] * sideXZ + dy * sliceStride;
+    }
+
     /** Returns the flat index of the stepped neighbor, or {@code -1} when outside the grid. */
     public static int neighbor(VoxelGrid grid, int index, int dir, int dy) {
         if (dir < 0 || dir >= DIR_COUNT) {
@@ -86,13 +91,21 @@ public final class MovementRules {
     /** Returns {@code true} if an adult zombie (height 2) can legally stand at {@code index}. */
     public static boolean canOccupy(VoxelSnapshot snapshot, int index, boolean canFloat) {
         VoxelGrid grid = snapshot.grid();
-        if (index < 0 || index >= grid.voxelCount() || !isStandable(snapshot, index, canFloat)) {
+        if (index < 0 || index >= grid.voxelCount()) {
             return false;
         }
-        int x = grid.worldX(index);
-        int y = grid.worldY(index);
-        int z = grid.worldZ(index);
-        return isHeadClear(snapshot, grid, x, y + 1, z);
+        return canOccupyUnpacked(snapshot, grid, index, grid.worldX(index), grid.worldY(index), grid.worldZ(index), canFloat);
+    }
+
+    /** Division-free occupancy check when world coordinates are already unpacked. */
+    public static boolean canOccupyUnpacked(
+            VoxelSnapshot snapshot, VoxelGrid grid, int index, int x, int y, int z, boolean canFloat) {
+        if (!isStandable(snapshot, index, canFloat)) {
+            return false;
+        }
+        int sliceStride = grid.sliceStride();
+        return y + 1 <= grid.originY() + grid.radiusY()
+                && snapshot.isPassable(index + sliceStride);
     }
 
     /** Validates whether a step {@code from -> to} in direction {@code (dir, dy)} is legal for a 2-block-tall mob. */
@@ -106,10 +119,6 @@ public final class MovementRules {
         if (from < 0 || from >= count || to < 0 || to >= count) {
             return false;
         }
-        if (!isStandable(snapshot, from, canFloat) || !isStandable(snapshot, to, canFloat)) {
-            return false;
-        }
-
         int fx = grid.worldX(from);
         int fy = grid.worldY(from);
         int fz = grid.worldZ(from);
@@ -119,41 +128,114 @@ public final class MovementRules {
         if (tx != fx + DX[dir] || ty != fy + dy || tz != fz + DZ[dir]) {
             return false;
         }
-
-        if (!isHeadClear(snapshot, grid, fx, fy + 1, fz)
-                || !isHeadClear(snapshot, grid, tx, ty + 1, tz)) {
+        if (!canOccupyUnpacked(snapshot, grid, from, fx, fy, fz, canFloat)) {
             return false;
         }
+        return canStepFromChecked(snapshot, grid, from, fx, fy, fz, to, tx, ty, tz, dir, dy, canFloat);
+    }
+
+    /**
+     * Fast stride-based validation when {@code from} has already passed {@link #canOccupyUnpacked}
+     * and {@code to} equals {@code from + DX[dir] + DZ[dir] * sideXZ + dy * sliceStride} within grid bounds.
+     */
+    public static boolean canStepFromChecked(
+            VoxelSnapshot snapshot,
+            VoxelGrid grid,
+            int from,
+            int fx,
+            int fy,
+            int fz,
+            int to,
+            int tx,
+            int ty,
+            int tz,
+            int dir,
+            int dy,
+            boolean canFloat) {
+        if (!canOccupyUnpacked(snapshot, grid, to, tx, ty, tz, canFloat)) {
+            return false;
+        }
+        return checkShaftCornersAndFloor(snapshot, grid, from, fx, fy, to, ty, dir, dy, canFloat);
+    }
+
+    /**
+     * Fast stride-based validation for Reverse Dijkstra where {@code to} is the settled/popped node
+     * (already {@link #canOccupyUnpacked}) and candidate predecessor {@code from} must be verified.
+     */
+    public static boolean canStepToChecked(
+            VoxelSnapshot snapshot,
+            VoxelGrid grid,
+            int from,
+            int fx,
+            int fy,
+            int fz,
+            int to,
+            int tx,
+            int ty,
+            int tz,
+            int dir,
+            int dy,
+            boolean canFloat) {
+        if (!canOccupyUnpacked(snapshot, grid, from, fx, fy, fz, canFloat)) {
+            return false;
+        }
+        return checkShaftCornersAndFloor(snapshot, grid, from, fx, fy, to, ty, dir, dy, canFloat);
+    }
+
+    private static boolean checkShaftCornersAndFloor(
+            VoxelSnapshot snapshot,
+            VoxelGrid grid,
+            int from,
+            int fx,
+            int fy,
+            int to,
+            int ty,
+            int dir,
+            int dy,
+            boolean canFloat) {
+        int sideXZ = grid.sideXZ();
+        int sliceStride = grid.sliceStride();
+        int maxY = grid.originY() + grid.radiusY();
+        int dx = DX[dir];
+        int dz = DZ[dir];
 
         if (dy > 0) {
-            if (!isHeadClear(snapshot, grid, fx, fy + 2, fz)) {
+            if (fy + 2 > maxY || !snapshot.isPassable(from + (sliceStride << 1))) {
                 return false;
             }
         } else if (dy < 0) {
-            if (!isHeadClear(snapshot, grid, tx, fy, tz)
-                    || !isHeadClear(snapshot, grid, tx, fy + 1, tz)) {
+            // Lateral entry into the destination column at origin (fy, fy + 1).
+            if (fy + 1 > maxY) {
                 return false;
             }
+            int horizDest = from + dx + dz * sideXZ;
+            if (!snapshot.isPassable(horizDest) || !snapshot.isPassable(horizDest + sliceStride)) {
+                return false;
+            }
+            int shaftIdx = horizDest - sliceStride;
             for (int y = fy - 1; y >= ty + 1; y--) {
-                if (!grid.contains(tx, y, tz)) {
+                if (!snapshot.isPassable(shaftIdx) || isStandable(snapshot, shaftIdx, canFloat)) {
                     return false;
                 }
-                int shaftIdx = grid.index(tx, y, tz);
-                if (!isHeadClear(snapshot, shaftIdx) || isStandable(snapshot, shaftIdx, canFloat)) {
-                    return false;
-                }
+                shaftIdx -= sliceStride;
             }
         }
 
         if ((dir & 1) != 0) {
             int cornerBaseY = Math.max(fy, ty);
-            if (!isCornerClear(snapshot, grid, fx + DX[dir], cornerBaseY, fz, canFloat)
-                    || !isCornerClear(snapshot, grid, fx, cornerBaseY, fz + DZ[dir], canFloat)) {
+            if (cornerBaseY + 1 > maxY) {
+                return false;
+            }
+            int cornerFromBase = from + Math.max(0, dy) * sliceStride;
+            int cornerXIdx = cornerFromBase + dx;
+            int cornerZIdx = cornerFromBase + dz * sideXZ;
+            if (!isCornerClearIdx(snapshot, cornerXIdx, sliceStride, canFloat)
+                    || !isCornerClearIdx(snapshot, cornerZIdx, sliceStride, canFloat)) {
                 return false;
             }
         }
 
-        double dh = snapshot.floorHeight(to) - snapshot.floorHeight(from);
+        double dh = snapshot.floorHeightAtY(to, ty) - snapshot.floorHeightAtY(from, fy);
         if (dy > 0) {
             return dh <= 1.0 + FLOOR_TOLERANCE_EPS && dh >= -0.6 - FLOOR_TOLERANCE_EPS;
         }
@@ -163,18 +245,14 @@ public final class MovementRules {
         return dh >= -3.0 - FLOOR_TOLERANCE_EPS && dh <= 0.6 + FLOOR_TOLERANCE_EPS;
     }
 
-    private static boolean isCornerClear(
-            VoxelSnapshot snapshot, VoxelGrid grid, int x, int baseY, int z, boolean canFloat) {
-        if (!grid.contains(x, baseY, z) || !grid.contains(x, baseY + 1, z)) {
-            return false;
-        }
-        int feetIdx = grid.index(x, baseY, z);
-        if (!isHeadClear(snapshot, feetIdx)) {
+    private static boolean isCornerClearIdx(
+            VoxelSnapshot snapshot, int feetIdx, int sliceStride, boolean canFloat) {
+        if (!snapshot.isPassable(feetIdx)) {
             return false;
         }
         if (!canFloat && PathTypeCode.code(snapshot.pathTypeAt(feetIdx)) == PathTypeCode.WATER) {
             return false;
         }
-        return isHeadClear(snapshot, grid.index(x, baseY + 1, z));
+        return snapshot.isPassable(feetIdx + sliceStride);
     }
 }

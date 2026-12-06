@@ -99,6 +99,11 @@ public final class VoxelSnapshot {
         return grid.worldY(index) + floorHeightQ[index] / 16.0;
     }
 
+    /** Division-free floor height lookup when {@code worldY} is already unpacked. */
+    public double floorHeightAtY(int index, int worldY) {
+        return worldY + floorHeightQ[index] / 16.0;
+    }
+
     public float malus(int index) {
         int code = PathTypeCode.code(pathType[index]) & 0xFF;
         if (code >= malusByPathType.length) {

@@ -65,6 +65,22 @@ public final class VoxelGrid {
         return sideY;
     }
 
+    public int sliceStride() {
+        return sliceStride;
+    }
+
+    public int minWorldX() {
+        return originX - radiusXZ;
+    }
+
+    public int minWorldY() {
+        return originY - radiusY;
+    }
+
+    public int minWorldZ() {
+        return originZ - radiusXZ;
+    }
+
     public int voxelCount() {
         return voxelCount;
     }

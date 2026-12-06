@@ -10,6 +10,10 @@ public record TargetZone(double x, double y, double z, double radius) {
         return NONE;
     }
 
+    public boolean isEmpty() {
+        return radius < 0.0;
+    }
+
     /**
      * Checks whether the cell center {@code (worldX + 0.5, worldY + 1.0, worldZ + 0.5)}
      * lies within the exemption radius.

@@ -10,6 +10,7 @@ import java.util.Objects;
 public final class ReservationTable {
     private final VoxelGrid grid;
     private final int[] counts;
+    private int activeCellCount;
 
     public ReservationTable(VoxelGrid grid) {
         this.grid = Objects.requireNonNull(grid, "grid");
@@ -25,7 +26,9 @@ public final class ReservationTable {
         for (int i = 0; i < count; i++) {
             int idx = cells[i];
             if (idx >= 0 && idx < counts.length) {
-                counts[idx]++;
+                if (counts[idx]++ == 0) {
+                    activeCellCount++;
+                }
             }
         }
     }
@@ -35,7 +38,9 @@ public final class ReservationTable {
         for (int i = 0; i < count; i++) {
             int idx = cells[i];
             if (idx >= 0 && idx < counts.length && counts[idx] > 0) {
-                counts[idx]--;
+                if (--counts[idx] == 0) {
+                    activeCellCount--;
+                }
             }
         }
     }
@@ -45,10 +50,16 @@ public final class ReservationTable {
     }
 
     public void clear() {
-        Arrays.fill(counts, 0);
+        if (activeCellCount > 0) {
+            Arrays.fill(counts, 0);
+            activeCellCount = 0;
+        }
     }
 
     public ReservationSnapshot snapshot() {
+        if (activeCellCount == 0) {
+            return ReservationSnapshot.empty(grid);
+        }
         return new ReservationSnapshot(grid, counts);
     }
 

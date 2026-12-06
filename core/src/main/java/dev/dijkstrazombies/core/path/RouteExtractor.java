@@ -12,8 +12,8 @@ import java.util.Objects;
 
 /**
  * Extracts a linear-time gradient path from a {@link CompletedField} using exact
- * {@code edgeCost(cur -> next) + distField[next]} lookahead with live gaze, occupancy,
- * short-horizon reservations, and melee target exemption.
+ * {@code edgeCost(cur -> next) + distField[next]} lookahead with stride-indexed neighbor checks,
+ * live gaze, occupancy, short-horizon reservations, and melee target exemption.
  */
 public final class RouteExtractor {
     private static final GazeView ZERO_GAZE = i -> 0.0f;
@@ -164,6 +164,7 @@ public final class RouteExtractor {
         GazeView effGaze = gaze != null ? gaze : ZERO_GAZE;
         OccupancyView effOcc = occupancy != null ? occupancy : ZERO_OCC;
         ReservationView effRes = reservations != null ? reservations : ZERO_RES;
+        TargetZone activeZone = (targetZone != null && !targetZone.isEmpty()) ? targetZone : null;
         boolean allowAnySource = goal < 0 || field.validSourceCount() > 1;
 
         out.add(start, (byte) -1);
@@ -172,10 +173,29 @@ public final class RouteExtractor {
             return new SearchResult(true, 0.0f, 1, false);
         }
 
+        int sideXZ = grid.sideXZ();
+        int sideY = grid.sideY();
+        int sliceStride = grid.sliceStride();
+        int minX = grid.minWorldX();
+        int minY = grid.minWorldY();
+        int minZ = grid.minWorldZ();
+
         int cur = start;
+        int curSlice = cur / sliceStride;
+        int curRem = cur - curSlice * sliceStride;
+        int curZRel = curRem / sideXZ;
+        int curXRel = curRem - curZRel * sideXZ;
+
         for (int step = 0; step < maxSteps; step++) {
+            int cx = minX + curXRel;
+            int cy = minY + curSlice;
+            int cz = minZ + curZRel;
             float curDist = field.distanceAt(cur);
+
             int bestNext = -1;
+            int bestNextXRel = 0;
+            int bestNextYRel = 0;
+            int bestNextZRel = 0;
             int bestDir = Integer.MAX_VALUE;
             int bestDy = Integer.MAX_VALUE;
             float bestScore = Float.POSITIVE_INFINITY;
@@ -183,9 +203,26 @@ public final class RouteExtractor {
             float bestEdgeCost = 0.0f;
 
             for (int dir = 0; dir < MovementRules.DIR_COUNT; dir++) {
+                int dx = MovementRules.dirOffsetX(dir);
+                int dz = MovementRules.dirOffsetZ(dir);
+                int nxRel = curXRel + dx;
+                int nzRel = curZRel + dz;
+                if (nxRel < 0 || nxRel >= sideXZ || nzRel < 0 || nzRel >= sideXZ) {
+                    continue;
+                }
+                int nx = cx + dx;
+                int nz = cz + dz;
+                int horizBase = cur + dx + dz * sideXZ;
+
                 for (int dy = MovementRules.MIN_STEP_DY; dy <= MovementRules.MAX_STEP_DY; dy++) {
-                    int next = MovementRules.neighbor(grid, cur, dir, dy);
-                    if (next < 0 || !MovementRules.canStep(snapshot, cur, next, dir, dy, canFloat)) {
+                    int nyRel = curSlice + dy;
+                    if (nyRel < 0 || nyRel >= sideY) {
+                        continue;
+                    }
+                    int ny = cy + dy;
+                    int next = horizBase + dy * sliceStride;
+                    if (!MovementRules.canStepFromChecked(
+                            snapshot, grid, cur, cx, cy, cz, next, nx, ny, nz, dir, dy, canFloat)) {
                         continue;
                     }
                     float nextDist = field.distanceAt(next);
@@ -193,8 +230,8 @@ public final class RouteExtractor {
                         continue;
                     }
 
-                    float edgeCost = costModel.cost(
-                            snapshot, cur, next, dir, dy, effGaze, effOcc, effRes, targetZone);
+                    float edgeCost = costModel.costValidatedUnpacked(
+                            snapshot, next, nx, ny, nz, dir, dy, effGaze, effOcc, effRes, activeZone);
                     if (!Float.isFinite(edgeCost)) {
                         continue;
                     }
@@ -209,6 +246,9 @@ public final class RouteExtractor {
                         bestDir = dir;
                         bestDy = dy;
                         bestNext = next;
+                        bestNextXRel = nxRel;
+                        bestNextYRel = nyRel;
+                        bestNextZRel = nzRel;
                     }
                 }
             }
@@ -219,6 +259,9 @@ public final class RouteExtractor {
             totalCost += bestEdgeCost;
             out.add(bestNext, (byte) bestDir);
             cur = bestNext;
+            curXRel = bestNextXRel;
+            curSlice = bestNextYRel;
+            curZRel = bestNextZRel;
             if (isGoalReached(cur, goal, field, allowAnySource)) {
                 return new SearchResult(true, totalCost, out.length, false);
             }

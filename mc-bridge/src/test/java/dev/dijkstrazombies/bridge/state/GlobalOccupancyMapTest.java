@@ -16,7 +16,10 @@ class GlobalOccupancyMapTest {
         map.update(11, key);
         assertThat(map.size()).isEqualTo(2);
         assertThat(map.count(key)).isEqualTo(2);
-        assertThat(map.snapshot(grid).countAt(grid.index(2, 0, 2))).isEqualTo(2);
+        var snap = map.snapshot(grid);
+        assertThat(snap.countAt(grid.index(2, 0, 2))).isEqualTo(2);
+        assertThat(snap.nonZeroCellCount()).isEqualTo(1);
+        assertThat(snap.estimatedBytes()).isLessThan(1024L);
 
         long nextKey = BlockPos.asLong(3, 0, 2);
         map.update(10, nextKey);
@@ -26,5 +29,7 @@ class GlobalOccupancyMapTest {
         map.removeEntity(11);
         assertThat(map.count(key)).isZero();
         assertThat(map.size()).isEqualTo(1);
+        map.removeEntity(10);
+        assertThat(map.snapshot(grid).estimatedBytes()).isZero();
     }
 }

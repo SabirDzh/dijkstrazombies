@@ -15,7 +15,7 @@ import java.util.Objects;
 
 /**
  * Computes a shared transposed reverse-Dijkstra potential field from one or more target voxels
- * while preserving directional asymmetry for climbs (+1) and drops (-3).
+ * using stride-indexed neighbors while preserving directional asymmetry for climbs (+1) and drops (-3).
  */
 public final class ReverseDijkstra {
     private final SearchWorkspace workspace;
@@ -130,6 +130,14 @@ public final class ReverseDijkstra {
                     0);
         }
 
+        TargetZone activeZone = (targetZone != null && !targetZone.isEmpty()) ? targetZone : null;
+        int sideXZ = grid.sideXZ();
+        int sideY = grid.sideY();
+        int sliceStride = grid.sliceStride();
+        int minX = grid.minWorldX();
+        int minY = grid.minWorldY();
+        int minZ = grid.minWorldZ();
+
         int visited = 0;
         boolean truncated = false;
         while (!heap.isEmpty()) {
@@ -141,15 +149,40 @@ public final class ReverseDijkstra {
             visited++;
             float distV = dist[v];
 
+            int vSlice = v / sliceStride;
+            int vRem = v - vSlice * sliceStride;
+            int vzRel = vRem / sideXZ;
+            int vxRel = vRem - vzRel * sideXZ;
+            int vx = minX + vxRel;
+            int vy = minY + vSlice;
+            int vz = minZ + vzRel;
+
             for (int dir = 0; dir < MovementRules.DIR_COUNT; dir++) {
                 int reverseDir = (dir + 4) & 7;
+                int revDx = MovementRules.dirOffsetX(reverseDir);
+                int revDz = MovementRules.dirOffsetZ(reverseDir);
+                int uxRel = vxRel + revDx;
+                int uzRel = vzRel + revDz;
+                if (uxRel < 0 || uxRel >= sideXZ || uzRel < 0 || uzRel >= sideXZ) {
+                    continue;
+                }
+                int ux = vx + revDx;
+                int uz = vz + revDz;
+                int horizBase = v + revDx + revDz * sideXZ;
+
                 for (int dy = MovementRules.MIN_STEP_DY; dy <= MovementRules.MAX_STEP_DY; dy++) {
-                    int u = MovementRules.neighbor(grid, v, reverseDir, -dy);
-                    if (u < 0 || !MovementRules.canStep(snapshot, u, v, dir, dy, canFloat)) {
+                    int uyRel = vSlice - dy;
+                    if (uyRel < 0 || uyRel >= sideY) {
                         continue;
                     }
-                    float stepCost = costs.cost(
-                            snapshot, u, v, dir, dy, gaze, occupancy, reservations, targetZone);
+                    int uy = vy - dy;
+                    int u = horizBase - dy * sliceStride;
+                    if (!MovementRules.canStepToChecked(
+                            snapshot, grid, u, ux, uy, uz, v, vx, vy, vz, dir, dy, canFloat)) {
+                        continue;
+                    }
+                    float stepCost = costs.costValidatedUnpacked(
+                            snapshot, v, vx, vy, vz, dir, dy, gaze, occupancy, reservations, activeZone);
                     if (!Float.isFinite(stepCost)) {
                         continue;
                     }

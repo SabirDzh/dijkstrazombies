@@ -32,5 +32,8 @@ class OccupancyTest {
         var snapshot = new OccupancySnapshot(grid, raw);
         raw[0] = 99;
         assertThat(snapshot.countAt(0)).isEqualTo(3);
+        assertThat(snapshot.nonZeroCellCount()).isEqualTo(1);
+        assertThat(snapshot.estimatedBytes()).isLessThan(grid.voxelCount() * (long) Integer.BYTES);
+        assertThat(OccupancySnapshot.empty(grid).estimatedBytes()).isZero();
     }
 }

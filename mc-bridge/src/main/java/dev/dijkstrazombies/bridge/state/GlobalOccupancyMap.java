@@ -49,19 +49,31 @@ public final class GlobalOccupancyMap {
 
     public OccupancySnapshot snapshot(VoxelGrid grid) {
         Objects.requireNonNull(grid, "grid");
-        int[] counts = new int[grid.voxelCount()];
+        int n = cellCounts.size();
+        if (n == 0) {
+            return OccupancySnapshot.empty(grid);
+        }
+        int[] indices = new int[n];
+        int[] counts = new int[n];
+        int out = 0;
         ObjectIterator<Long2IntMap.Entry> it = Long2IntMaps.fastIterator(cellCounts);
         while (it.hasNext()) {
             Long2IntMap.Entry entry = it.next();
+            int count = entry.getIntValue();
+            if (count <= 0) {
+                continue;
+            }
             long key = entry.getLongKey();
             int x = BlockPos.getX(key);
             int y = BlockPos.getY(key);
             int z = BlockPos.getZ(key);
             if (grid.contains(x, y, z)) {
-                counts[grid.index(x, y, z)] = entry.getIntValue();
+                indices[out] = grid.index(x, y, z);
+                counts[out] = count;
+                out++;
             }
         }
-        return new OccupancySnapshot(grid, counts);
+        return OccupancySnapshot.fromSparse(grid, indices, counts, out);
     }
 
     public void clear() {
