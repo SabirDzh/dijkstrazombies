@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mixins]]
+config="dijkstrazombies.mixins.json"
+
+[[mods]]
+modId="dijkstrazombies"
+version="${file.jarVersion}"
+displayName="Dijkstra Zombies"
+description='''Server-side deterministic zombie pathfinding with admissible A*, shared reverse Dijkstra fields, 3D-DDA gaze cones, and occupancy penalties.'''
+
+[[dependencies.dijkstrazombies]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.0,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.dijkstrazombies]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.22)"
+ordering="NONE"
+side="BOTH"

@@ -1,0 +1,12 @@
+.gradle/
+build/
+*/build/
+versions/*/build/
+.idea/
+*.iml
+*.ipr
+*.iws
+run/
+runs/
+*.log
+.DS_Store
