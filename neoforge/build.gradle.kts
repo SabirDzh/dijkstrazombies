@@ -1,3 +1,6 @@
+import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.jvm.tasks.Jar
+
 plugins {
     `java-library`
     id("net.neoforged.moddev") version "2.0.140"
@@ -8,6 +11,12 @@ version = providers.gradleProperty("mod_version").get()
 
 val modId = providers.gradleProperty("mod_id").get()
 val neoVersion = rootProject.extra["active_neo_version"] as String
+
+evaluationDependsOn(":core")
+evaluationDependsOn(":mc-bridge")
+
+val coreMain = project(":core").extensions.getByType<SourceSetContainer>().getByName("main")
+val bridgeMain = project(":mc-bridge").extensions.getByType<SourceSetContainer>().getByName("main")
 
 base {
     archivesName.set(modId)
@@ -39,6 +48,8 @@ neoForge {
     mods {
         create(modId) {
             sourceSet(sourceSets.main.get())
+            sourceSet(bridgeMain)
+            sourceSet(coreMain)
         }
     }
 
@@ -56,6 +67,11 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.assertj:assertj-core:3.26.3")
+}
+
+tasks.named<Jar>("jar") {
+    from(coreMain.output)
+    from(bridgeMain.output)
 }
 
 tasks.test {

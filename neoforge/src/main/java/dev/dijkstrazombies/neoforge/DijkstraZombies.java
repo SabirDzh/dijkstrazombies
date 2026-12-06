@@ -2,6 +2,7 @@ package dev.dijkstrazombies.neoforge;
 
 import com.mojang.logging.LogUtils;
 import dev.dijkstrazombies.bridge.config.ConfigManager;
+import dev.dijkstrazombies.bridge.state.AttachmentTypes;
 import dev.dijkstrazombies.core.ModConstants;
 import dev.dijkstrazombies.neoforge.config.ModConfigSpecs;
 import net.neoforged.api.distmarker.Dist;
@@ -20,6 +21,7 @@ public final class DijkstraZombies {
     public DijkstraZombies(IEventBus modBus, ModContainer container) {
         LOGGER.info("{} bootstrap", ModConstants.MOD_NAME);
 
+        AttachmentTypes.ATTACHMENTS.register(modBus);
         container.registerConfig(ModConfig.Type.SERVER, ModConfigSpecs.SERVER_SPEC);
         if (FMLEnvironment.dist == Dist.CLIENT) {
             container.registerConfig(ModConfig.Type.CLIENT, ModConfigSpecs.CLIENT_SPEC);
