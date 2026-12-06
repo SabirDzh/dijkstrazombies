@@ -68,6 +68,12 @@ public final class Int4aryHeap {
         return nodePosInHeap[node];
     }
 
+    /** Returns the current key of {@code node} in {@code generation}, or {@code Float.NaN} if absent. */
+    public float keyOf(int node, int generation) {
+        int pos = positionOf(node, generation);
+        return pos == NOT_PRESENT ? Float.NaN : heapKey[pos];
+    }
+
     public void insert(int node, float key, int generation) {
         validateNode(node);
         validateGeneration(generation);
