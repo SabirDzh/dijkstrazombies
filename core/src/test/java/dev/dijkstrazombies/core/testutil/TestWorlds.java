@@ -74,13 +74,13 @@ public final class TestWorlds {
 
     public static VoxelSnapshot balcony(int sx, int sy, int sz) {
         var builder = createBuilder(sx, sy, sz);
-        int midX = sx / 2;
         for (int z = 0; z < sz; z++) {
             for (int x = 0; x < sx; x++) {
                 for (int y = 0; y < 3 && y < sy; y++) {
                     builder.setBlocked(x, y, z, true);
                 }
-                if (x <= midX && 4 < sy) {
+                if (4 < sy) {
+                    // Solid slab plane at y=4 allows dy=-2 drop from y=5 to y=3 without climbing y=3->4->5.
                     builder.setBlocked(x, 4, z, true);
                 }
             }
