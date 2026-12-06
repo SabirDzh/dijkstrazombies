@@ -1,10 +1,12 @@
 package dev.dijkstrazombies.core.gaze;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import dev.dijkstrazombies.core.config.GazeCombineMode;
 import dev.dijkstrazombies.core.testutil.TestWorlds;
+import dev.dijkstrazombies.core.world.VoxelGrid;
 import org.junit.jupiter.api.Test;
 
 class GazeEvaluatorTest {
@@ -47,5 +49,18 @@ class GazeEvaluatorTest {
         var sumMap = new GazeMap(s.grid());
         GazeEvaluator.compute(s, new GazeSource[]{src1, src2}, GazeCombineMode.SUM_CAPPED, 12.0, sumMap);
         assertThat(sumMap.penaltyAt(s.grid().index(7, 1, 5))).isEqualTo(12.0f);
+    }
+
+    @Test
+    void rejectsShiftedGridWithMatchingVoxelCount() {
+        var s = TestWorlds.flat(9, 4, 9);
+        var g = s.grid();
+        var shifted = new VoxelGrid(
+                g.originX() + 1, g.originY(), g.originZ(), g.radiusXZ(), g.radiusY());
+        var mismatchedMap = new GazeMap(shifted);
+        assertThat(mismatchedMap.grid().voxelCount()).isEqualTo(g.voxelCount());
+        assertThatThrownBy(() -> GazeEvaluator.compute(
+                s, new GazeSource[0], GazeCombineMode.MAX, 18.0, mismatchedMap))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

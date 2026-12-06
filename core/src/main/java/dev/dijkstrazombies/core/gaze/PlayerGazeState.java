@@ -129,14 +129,7 @@ public final class PlayerGazeState {
     }
 
     static boolean sameGridGeometry(VoxelGrid a, VoxelGrid b) {
-        if (a == b) {
-            return true;
-        }
-        return a.originX() == b.originX()
-                && a.originY() == b.originY()
-                && a.originZ() == b.originZ()
-                && a.radiusXZ() == b.radiusXZ()
-                && a.radiusY() == b.radiusY();
+        return Objects.equals(a, b);
     }
 
     private static double yawDegrees(GazeSource source) {

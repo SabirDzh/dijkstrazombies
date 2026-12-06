@@ -129,4 +129,29 @@ public final class VoxelGrid {
                     "Voxel index " + index + " out of bounds [0, " + voxelCount + ")");
         }
     }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof VoxelGrid other)) {
+            return false;
+        }
+        return originX == other.originX
+                && originY == other.originY
+                && originZ == other.originZ
+                && radiusXZ == other.radiusXZ
+                && radiusY == other.radiusY;
+    }
+
+    @Override
+    public int hashCode() {
+        int h = originX;
+        h = 31 * h + originY;
+        h = 31 * h + originZ;
+        h = 31 * h + radiusXZ;
+        h = 31 * h + radiusY;
+        return h;
+    }
 }

@@ -35,13 +35,13 @@ class ReverseDijkstraTest {
                 0L);
 
         assertThat(field.truncated()).isFalse();
-        assertThat(field.distField()[goal]).isZero();
+        assertThat(field.distanceAt(goal)).isZero();
         for (int i = 0; i < s.grid().voxelCount(); i++) {
             var forward = ReferenceDijkstra.search(s, i, goal, costs, TargetZone.none());
             if (forward.found()) {
-                assertThat(field.distField()[i]).isCloseTo(forward.cost(), within(1e-3f));
+                assertThat(field.distanceAt(i)).isCloseTo(forward.cost(), within(1e-3f));
             } else {
-                assertThat(field.distField()[i]).isEqualTo(Float.POSITIVE_INFINITY);
+                assertThat(field.distanceAt(i)).isEqualTo(Float.POSITIVE_INFINITY);
             }
         }
     }
@@ -64,8 +64,8 @@ class ReverseDijkstraTest {
                 s, new int[]{top}, 1, costs, i -> 0f, i -> 0, i -> 0,
                 TargetZone.none(), 20_000, 2L, 1, 1L, 0, 0L);
 
-        assertThat(toBottom.distField()[top]).isFinite();
-        assertThat(toTop.distField()[bottom]).isEqualTo(Float.POSITIVE_INFINITY);
+        assertThat(toBottom.distanceAt(top)).isFinite();
+        assertThat(toTop.distanceAt(bottom)).isEqualTo(Float.POSITIVE_INFINITY);
     }
 
     @Test
@@ -92,7 +92,22 @@ class ReverseDijkstraTest {
         assertThat(unusable.truncated()).isFalse();
         assertThat(unusable.isUsable()).isFalse();
         assertThat(unusable.isFresh(0L, 0, 1L, 16)).isFalse();
-        assertThat(unusable.distField()[s.grid().index(4, 0, 4)]).isEqualTo(Float.POSITIVE_INFINITY);
+        assertThat(unusable.distanceAt(s.grid().index(4, 0, 4))).isEqualTo(Float.POSITIVE_INFINITY);
+    }
+
+    @Test
+    void completedFieldValidatesGridAndIsolatesDistanceBuffer() {
+        var g = new dev.dijkstrazombies.core.world.VoxelGrid(0, 0, 0, 2, 1);
+        float[] buf = new float[g.voxelCount()];
+        buf[0] = 0.0f;
+        var field = new CompletedField(1L, 1, 1L, 0, g, buf, 0L, 1, false, 1);
+        buf[0] = 999.0f;
+        assertThat(field.distanceAt(0)).isZero();
+
+        assertThatThrownBy(() -> new CompletedField(1L, 1, 1L, 0, null, new float[1], 0L, 0, false, 0))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new CompletedField(1L, 1, 1L, 0, g, new float[1], 0L, 0, false, 0))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -106,10 +121,10 @@ class ReverseDijkstraTest {
         var multi = solver.compute(
                 s, new int[]{srcA, srcB}, 2, costs, i -> 0f, i -> 0, i -> 0,
                 TargetZone.none(), 20_000, 10L, 1, 5L, 3, 100L);
-        assertThat(multi.distField()[srcA]).isZero();
-        assertThat(multi.distField()[srcB]).isZero();
-        assertThat(multi.distField()[s.grid().index(2, 0, 1)]).isEqualTo(1.0f);
-        assertThat(multi.distField()[s.grid().index(6, 0, 7)]).isEqualTo(1.0f);
+        assertThat(multi.distanceAt(srcA)).isZero();
+        assertThat(multi.distanceAt(srcB)).isZero();
+        assertThat(multi.distanceAt(s.grid().index(2, 0, 1))).isEqualTo(1.0f);
+        assertThat(multi.distanceAt(s.grid().index(6, 0, 7))).isEqualTo(1.0f);
 
         assertThat(multi.isFresh(110L, 3, 5L, 16)).isTrue();
         assertThat(multi.isFresh(117L, 3, 5L, 16)).isFalse(); // too old

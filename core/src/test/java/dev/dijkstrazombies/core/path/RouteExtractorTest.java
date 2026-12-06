@@ -1,6 +1,7 @@
 package dev.dijkstrazombies.core.path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import dev.dijkstrazombies.core.config.ConfigSnapshot;
@@ -39,7 +40,7 @@ class RouteExtractorTest {
         assertThat(out.nodes[out.length - 1]).isZero();
         assertThat(out.nodes[1]).isNotEqualTo(4);
         assertThat(Arrays.copyOf(out.nodes, out.length)).doesNotContain(4);
-        assertThat(RouteExtractor.cost(field, 9)).isEqualTo(field.distField()[9]);
+        assertThat(RouteExtractor.cost(field, 9)).isEqualTo(field.distanceAt(9));
         // Detour adds 2 diagonal steps (1 + 2*sqrt(2) - 3) compared to straight 9.0f line.
         assertThat(result.cost()).isGreaterThan(9.0f);
     }
@@ -101,7 +102,7 @@ class RouteExtractorTest {
                 snapshot, new int[]{goal}, 1, fieldCosts, gaze, i -> 0, i -> 0,
                 TargetZone.none(), 10_000, 1L, 1, 1L, 0, 0L);
 
-        assertThat(field.distField()[hazardCell]).isEqualTo(1.0f);
+        assertThat(field.distanceAt(hazardCell)).isEqualTo(1.0f);
 
         var out = new PathBuffer(32);
         var extractCosts = new CostModel(ConfigSnapshot.defaults(), false);
@@ -111,7 +112,7 @@ class RouteExtractorTest {
 
         assertThat(result.found()).isTrue();
         assertThat(Arrays.copyOf(out.nodes, out.length)).doesNotContain(hazardCell);
-        assertThat(result.cost()).isCloseTo(field.distField()[start], within(1e-4f));
+        assertThat(result.cost()).isCloseTo(field.distanceAt(start), within(1e-4f));
     }
 
     @Test
@@ -171,5 +172,18 @@ class RouteExtractorTest {
         assertThat(partial.found()).isFalse();
         assertThat(out.length).isGreaterThan(0);
         assertThat(out.nodes[0]).isEqualTo(start);
+    }
+
+    @Test
+    void rejectsShiftedSnapshotGridWithSameVoxelCount() {
+        var field = TestFields.linear(6, 3, 3);
+        var g = field.grid();
+        var shifted = new VoxelGrid(g.originX() + 1, g.originY(), g.originZ(), g.radiusXZ(), g.radiusY());
+        int n = shifted.voxelCount();
+        var mismatchedSnap = new VoxelSnapshot(
+                shifted, new byte[n], new byte[n], new long[(n + 63) >>> 6], PathTypeCode.defaultMalusTable(), 1L);
+        assertThatThrownBy(() -> RouteExtractor.extract(
+                field, mismatchedSnap, 0, 0, i -> 0, i -> 0, TargetZone.none(), 1.5f, 32, new PathBuffer(8)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

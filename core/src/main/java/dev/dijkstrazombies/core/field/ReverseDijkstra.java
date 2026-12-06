@@ -117,7 +117,7 @@ public final class ReverseDijkstra {
         if (validSourceCount == 0) {
             float[] distField = new float[voxelCount];
             Arrays.fill(distField, Float.POSITIVE_INFINITY);
-            return new CompletedField(
+            return CompletedField.createOwned(
                     fieldId,
                     sourcePlayerId,
                     worldEpoch,
@@ -175,7 +175,7 @@ public final class ReverseDijkstra {
         for (int i = 0; i < voxelCount; i++) {
             distField[i] = visitStamp[i] == gen ? dist[i] : Float.POSITIVE_INFINITY;
         }
-        return new CompletedField(
+        return CompletedField.createOwned(
                 fieldId,
                 sourcePlayerId,
                 worldEpoch,

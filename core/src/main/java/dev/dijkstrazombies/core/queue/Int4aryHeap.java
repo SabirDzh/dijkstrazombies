@@ -9,6 +9,8 @@ import java.util.NoSuchElementException;
  */
 public final class Int4aryHeap {
     public static final int NOT_PRESENT = -1;
+    public static final int BYTES_PER_CAPACITY =
+            Integer.BYTES + Float.BYTES + Integer.BYTES + Integer.BYTES;
 
     private final int capacity;
     private final int[] heapNode;

@@ -119,6 +119,23 @@ class FieldServiceTest {
     }
 
     @Test
+    void fieldExpiryScalesDynamicallyWithRebuildInterval() {
+        ConfigSnapshot slowRebuild = TestFields.configWith(12, 4, 20, 16, 4);
+        planner = new FieldPlanner(2, 16);
+        FieldService service = new FieldService(
+                () -> slowRebuild,
+                new GazeService(),
+                new PlayerClusterService(),
+                planner,
+                new GlobalOccupancyMap(),
+                (cluster, grid, c) -> TestFields.openSnapshot(grid, 1L));
+
+        service.tickPlayers(0, List.of(player(1, 0, 0.5, 64.0, 0.5)), 0L);
+        assertThat(service.fieldFor(1, 25L)).isNotNull(); // still fresh (< maxFieldAgeTicks(20) == 40)
+        assertThat(service.fieldFor(1, 41L)).isNull();
+    }
+
+    @Test
     void incorporatesGlobalOccupancyMapIntoBuiltField() {
         ConfigSnapshot cfg = TestFields.configWith(12, 4, 8, 16, 4);
         planner = new FieldPlanner(2, 16);
@@ -149,8 +166,8 @@ class FieldServiceTest {
         CompletedField crowded = crowdedService.fieldFor(1);
 
         int idxBehindPlayer = baseline.grid().index(0, 64, -2);
-        assertThat(crowded.distField()[idxBehindPlayer])
-                .isGreaterThan(baseline.distField()[idxBehindPlayer]);
+        assertThat(crowded.distanceAt(idxBehindPlayer))
+                .isGreaterThan(baseline.distanceAt(idxBehindPlayer));
     }
 
     private static PlayerSnapshot player(int id, int dim, double x, double y, double z) {

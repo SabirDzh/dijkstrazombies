@@ -113,6 +113,14 @@ class ConfigSnapshotTest {
         assertThat(c.field().radiusVertical()).isEqualTo(32);
         assertThat(c.field().rebuildIntervalTicks()).isEqualTo(2);
         assertThat(c.field().maxVisitedNodesCap()).isEqualTo(65000);
+        assertThat(TestConfigs.withThreshold(5, 3, 60, 36).sanitized().field().radiusHorizontal())
+                .isLessThanOrEqualTo(dev.dijkstrazombies.core.path.NavigationTuning.MAX_FIELD_RADIUS);
+        var oversized = new ConfigSnapshot(
+                c.general(), c.threshold(), c.gaze(), c.occupancy(), c.terrain(),
+                new ConfigSnapshot.Field(64, 18, 8, 12000),
+                c.async(), c.multiplayer(), c.compat(), c.debug()).sanitized();
+        assertThat(oversized.field().radiusHorizontal())
+                .isEqualTo(dev.dijkstrazombies.core.path.NavigationTuning.MAX_FIELD_RADIUS);
         assertThat(c.async().workerThreads()).isEqualTo(16);
         assertThat(c.async().snapshotBudgetMicros()).isEqualTo(50);
         assertThat(c.async().lodDistanceBlocks()).isEqualTo(128);

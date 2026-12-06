@@ -24,6 +24,10 @@ class PathStickinessTest {
         assertThat(NavigationTuning.LOD_REPATH_INTERVAL_TICKS).isEqualTo(40);
         assertThat(NavigationTuning.MAX_FIELD_RADIUS).isEqualTo(32);
         assertThat(NavigationTuning.FIELD_MAX_AGE_TICKS).isEqualTo(16);
+        assertThat(NavigationTuning.maxFieldAgeTicks(2)).isEqualTo(10);
+        assertThat(NavigationTuning.maxFieldAgeTicks(8)).isEqualTo(16);
+        assertThat(NavigationTuning.maxFieldAgeTicks(20)).isEqualTo(40);
+        assertThat(NavigationTuning.maxFieldAgeTicks(40)).isEqualTo(80);
         assertThat(NavigationTuning.CLUSTER_REFRESH_TICKS).isEqualTo(10);
     }
 }

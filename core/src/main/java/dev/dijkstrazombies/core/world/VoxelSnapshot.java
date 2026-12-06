@@ -1,5 +1,6 @@
 package dev.dijkstrazombies.core.world;
 
+import dev.dijkstrazombies.core.path.SearchWorkspace;
 import java.util.Objects;
 
 /**
@@ -7,8 +8,8 @@ import java.util.Objects;
  * bit-packed opacity, and per-type malus weights for worker-thread pathfinding.
  */
 public final class VoxelSnapshot {
-    private static final int WORKING_SET_BYTES_PER_VOXEL = 11;
-    private static final int SNAPSHOT_BYTES_PER_VOXEL = 2;
+    private static final int SNAPSHOT_BYTES_PER_VOXEL = Byte.BYTES + Byte.BYTES;
+    private static final int PER_PLAYER_FIELD_BYTES_PER_VOXEL = Float.BYTES + Float.BYTES;
 
     private final VoxelGrid grid;
     private final byte[] pathType;
@@ -115,20 +116,28 @@ public final class VoxelSnapshot {
         return new VoxelSnapshot(this);
     }
 
-    /**
-     * Estimates total primitive working-set memory (snapshot arrays + solver dist/parent/stamp).
-     */
-    public static long estimatedWorkingSetBytes(VoxelGrid grid) {
+    /** Estimates per-player retained memory (snapshot + shared distance field + gaze map). */
+    public static long estimatedPerPlayerBytes(VoxelGrid grid) {
         Objects.requireNonNull(grid, "grid");
         long voxels = grid.voxelCount();
-        return WORKING_SET_BYTES_PER_VOXEL * voxels + opacityWordBytes(voxels);
+        return estimatedSnapshotBytes(grid) + (long) PER_PLAYER_FIELD_BYTES_PER_VOXEL * voxels;
+    }
+
+    /** Estimates per-worker search workspace and 4-ary heap memory for {@code grid}. */
+    public static long estimatedPerWorkerBytes(VoxelGrid grid) {
+        return SearchWorkspace.estimatedBytes(grid);
+    }
+
+    /** Estimates total working-set memory combining snapshot buffers and one worker workspace. */
+    public static long estimatedWorkingSetBytes(VoxelGrid grid) {
+        return estimatedSnapshotBytes(grid) + estimatedPerWorkerBytes(grid);
     }
 
     /** Estimates memory held by the snapshot itself (pathType + floorHeightQ + opacityBits). */
     public static long estimatedSnapshotBytes(VoxelGrid grid) {
         Objects.requireNonNull(grid, "grid");
         long voxels = grid.voxelCount();
-        return SNAPSHOT_BYTES_PER_VOXEL * voxels + opacityWordBytes(voxels);
+        return (long) SNAPSHOT_BYTES_PER_VOXEL * voxels + opacityWordBytes(voxels);
     }
 
     private static long opacityWordBytes(long voxels) {

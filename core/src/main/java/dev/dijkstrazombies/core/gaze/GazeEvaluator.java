@@ -31,7 +31,7 @@ public final class GazeEvaluator {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(out, "out");
         VoxelGrid grid = snapshot.grid();
-        if (out.grid() != grid && out.grid().voxelCount() != grid.voxelCount()) {
+        if (!out.grid().equals(grid)) {
             throw new IllegalArgumentException("GazeMap grid does not match snapshot grid");
         }
         out.clear();

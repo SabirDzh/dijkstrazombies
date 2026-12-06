@@ -27,7 +27,7 @@ public final class RouteExtractor {
 
     public static float cost(CompletedField field, int start) {
         Objects.requireNonNull(field, "field");
-        return field.distField()[start];
+        return field.distanceAt(start);
     }
 
     public static int reachedTarget(PathBuffer out) {
@@ -150,15 +150,14 @@ public final class RouteExtractor {
         out.clear();
 
         VoxelGrid grid = field.grid();
-        float[] distField = field.distField();
         int voxelCount = grid.voxelCount();
-        if (snapshot.grid().voxelCount() != voxelCount || distField.length != voxelCount) {
-            throw new IllegalArgumentException("Field, snapshot, and grid sizes do not match");
+        if (!snapshot.grid().equals(grid)) {
+            throw new IllegalArgumentException("Field, snapshot, and grid geometries do not match");
         }
         if (maxSteps <= 0 || start < 0 || start >= voxelCount || !field.isUsable()) {
             return new SearchResult(false, Float.POSITIVE_INFINITY, 0, false);
         }
-        if (!MovementRules.canOccupy(snapshot, start, canFloat) || !Float.isFinite(distField[start])) {
+        if (!MovementRules.canOccupy(snapshot, start, canFloat) || !Float.isFinite(field.distanceAt(start))) {
             return new SearchResult(false, Float.POSITIVE_INFINITY, 0, false);
         }
 
@@ -169,13 +168,13 @@ public final class RouteExtractor {
 
         out.add(start, (byte) -1);
         float totalCost = 0.0f;
-        if (isGoalReached(start, goal, distField, allowAnySource)) {
+        if (isGoalReached(start, goal, field, allowAnySource)) {
             return new SearchResult(true, 0.0f, 1, false);
         }
 
         int cur = start;
         for (int step = 0; step < maxSteps; step++) {
-            float curDist = distField[cur];
+            float curDist = field.distanceAt(cur);
             int bestNext = -1;
             int bestDir = Integer.MAX_VALUE;
             int bestDy = Integer.MAX_VALUE;
@@ -189,7 +188,7 @@ public final class RouteExtractor {
                     if (next < 0 || !MovementRules.canStep(snapshot, cur, next, dir, dy, canFloat)) {
                         continue;
                     }
-                    float nextDist = distField[next];
+                    float nextDist = field.distanceAt(next);
                     if (!Float.isFinite(nextDist) || nextDist >= curDist) {
                         continue;
                     }
@@ -220,7 +219,7 @@ public final class RouteExtractor {
             totalCost += bestEdgeCost;
             out.add(bestNext, (byte) bestDir);
             cur = bestNext;
-            if (isGoalReached(cur, goal, distField, allowAnySource)) {
+            if (isGoalReached(cur, goal, field, allowAnySource)) {
                 return new SearchResult(true, totalCost, out.length, false);
             }
         }
@@ -228,11 +227,11 @@ public final class RouteExtractor {
     }
 
     private static boolean isGoalReached(
-            int node, int explicitGoal, float[] distField, boolean allowAnySource) {
+            int node, int explicitGoal, CompletedField field, boolean allowAnySource) {
         if (node == explicitGoal) {
             return true;
         }
-        return allowAnySource && distField[node] == 0.0f;
+        return allowAnySource && field.distanceAt(node) == 0.0f;
     }
 
     private static boolean isBetterCandidate(

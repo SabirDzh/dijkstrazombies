@@ -1,5 +1,6 @@
 package dev.dijkstrazombies.core.config;
 
+import dev.dijkstrazombies.core.path.NavigationTuning;
 import java.util.Objects;
 
 /**
@@ -38,7 +39,11 @@ public record ConfigSnapshot(
                 new Gaze(true, 9.0, 35.0, 26.0, 1.8, 0.40, true, 4, 4.0),
                 new Occupancy(true, 4.0, 4, 1.5, 12, 0.35, 0.25),
                 new Terrain(0.20, 0.15, 2.0),
-                new Field(28, 18, 8, 12000),
+                new Field(
+                        NavigationTuning.DEFAULT_FIELD_RADIUS,
+                        18,
+                        NavigationTuning.DEFAULT_REBUILD_INTERVAL_TICKS,
+                        12000),
                 new Async(true, 0, 250, 56, 17.5),
                 new Multiplayer(16, GazeCombineMode.MAX, 18.0, 10),
                 new Compat(true, 2, HostileTacticsMode.AUTO, false, true),
@@ -82,9 +87,12 @@ public record ConfigSnapshot(
                 sanitizeDouble(terrain.hazardExtraCost(), 2.0, 0.0, 20.0));
 
         var cleanField = new Field(
-                clampInt(field.radiusHorizontal(), 12, 48),
+                clampInt(field.radiusHorizontal(), NavigationTuning.MIN_FIELD_RADIUS, NavigationTuning.MAX_FIELD_RADIUS),
                 clampInt(field.radiusVertical(), 8, 32),
-                clampInt(field.rebuildIntervalTicks(), 2, 40),
+                clampInt(
+                        field.rebuildIntervalTicks(),
+                        NavigationTuning.MIN_REBUILD_INTERVAL_TICKS,
+                        NavigationTuning.MAX_REBUILD_INTERVAL_TICKS),
                 clampInt(field.maxVisitedNodesCap(), 1000, 65000));
 
         var cleanAsync = new Async(

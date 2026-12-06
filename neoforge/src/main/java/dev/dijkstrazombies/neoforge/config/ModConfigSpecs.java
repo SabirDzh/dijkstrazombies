@@ -5,6 +5,7 @@ import dev.dijkstrazombies.core.config.ConfigSource;
 import dev.dijkstrazombies.core.config.FallbackAlgorithm;
 import dev.dijkstrazombies.core.config.GazeCombineMode;
 import dev.dijkstrazombies.core.config.HostileTacticsMode;
+import dev.dijkstrazombies.core.path.NavigationTuning;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
@@ -67,9 +68,17 @@ public final class ModConfigSpecs {
 
         serverBuilder.push("performance");
         serverBuilder.push("field");
-        serverBuilder.defineInRange("radiusHorizontal", defaults.field().radiusHorizontal(), 12, 48);
+        serverBuilder.defineInRange(
+                "radiusHorizontal",
+                defaults.field().radiusHorizontal(),
+                NavigationTuning.MIN_FIELD_RADIUS,
+                NavigationTuning.MAX_FIELD_RADIUS);
         serverBuilder.defineInRange("radiusVertical", defaults.field().radiusVertical(), 8, 32);
-        serverBuilder.defineInRange("rebuildIntervalTicks", defaults.field().rebuildIntervalTicks(), 2, 40);
+        serverBuilder.defineInRange(
+                "rebuildIntervalTicks",
+                defaults.field().rebuildIntervalTicks(),
+                NavigationTuning.MIN_REBUILD_INTERVAL_TICKS,
+                NavigationTuning.MAX_REBUILD_INTERVAL_TICKS);
         serverBuilder.defineInRange("maxVisitedNodesCap", defaults.field().maxVisitedNodesCap(), 1000, 65000);
         serverBuilder.pop();
 

@@ -42,7 +42,7 @@ class FieldPlannerTest {
         var taken = planner.tryTake(11L);
         assertThat(taken).isSameAs(field);
         for (int i = 0; i < grid.voxelCount(); i++) {
-            assertThat(taken.distField()[i]).isCloseTo(expected.distField()[i], within(1e-4f));
+            assertThat(taken.distanceAt(i)).isCloseTo(expected.distanceAt(i), within(1e-4f));
         }
         planner.shutdown();
     }

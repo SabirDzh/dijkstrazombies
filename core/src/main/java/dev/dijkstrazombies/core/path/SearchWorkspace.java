@@ -10,6 +10,9 @@ import java.util.Objects;
  * with O(1) generation-stamped resets.
  */
 public final class SearchWorkspace {
+    public static final int BYTES_PER_VOXEL =
+            Float.BYTES + Integer.BYTES + Byte.BYTES + Integer.BYTES + Int4aryHeap.BYTES_PER_CAPACITY;
+
     public final float[] dist;
     public final int[] parent;
     public final byte[] parentDir;
@@ -38,6 +41,12 @@ public final class SearchWorkspace {
 
     public int capacity() {
         return capacity;
+    }
+
+    /** Estimated heap memory in bytes held by a worker's search workspace and 4-ary heap. */
+    public static long estimatedBytes(VoxelGrid grid) {
+        Objects.requireNonNull(grid, "grid");
+        return (long) BYTES_PER_VOXEL * grid.voxelCount();
     }
 
     public int currentGeneration() {

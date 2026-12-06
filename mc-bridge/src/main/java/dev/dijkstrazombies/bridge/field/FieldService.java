@@ -98,6 +98,7 @@ public final class FieldService {
 
         DimensionState dim = dimensions.computeIfAbsent(dimensionId, id -> new DimensionState());
         dim.lastGameTime = gameTime;
+        dim.maxFieldAgeTicks = NavigationTuning.maxFieldAgeTicks(config.field().rebuildIntervalTicks());
 
         if (!config.general().enabled()) {
             dim.entriesByCluster.clear();
@@ -214,7 +215,7 @@ public final class FieldService {
                 match.dim.lastGameTime,
                 match.dimensionId,
                 match.dim.worldEpoch,
-                NavigationTuning.FIELD_MAX_AGE_TICKS);
+                match.dim.maxFieldAgeTicks);
     }
 
     public synchronized CompletedField fieldFor(int playerId, long gameTime) {
@@ -226,7 +227,7 @@ public final class FieldService {
                 gameTime,
                 match.dimensionId,
                 match.dim.worldEpoch,
-                NavigationTuning.FIELD_MAX_AGE_TICKS);
+                match.dim.maxFieldAgeTicks);
     }
 
     public synchronized int activeFieldCount(int dimensionId) {
@@ -241,7 +242,7 @@ public final class FieldService {
                     dim.lastGameTime,
                     dimensionId,
                     dim.worldEpoch,
-                    NavigationTuning.FIELD_MAX_AGE_TICKS);
+                    dim.maxFieldAgeTicks);
             if (fresh != null || entry.pendingRequestId != NO_REQUEST) {
                 active++;
             }
@@ -417,6 +418,7 @@ public final class FieldService {
     private static final class DimensionState {
         private long worldEpoch = 1L;
         private long lastGameTime = 0L;
+        private int maxFieldAgeTicks = NavigationTuning.FIELD_MAX_AGE_TICKS;
         private Map<Long, ClusterEntry> entriesByCluster = new HashMap<>();
         private Map<Integer, ClusterEntry> entriesByPlayer = new HashMap<>();
     }
